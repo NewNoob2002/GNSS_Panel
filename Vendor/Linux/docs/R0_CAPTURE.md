@@ -178,10 +178,29 @@ AT&V                        回读校验
 | `service_life.cgi` | — | Date |
 | `mcu_status.cgi`、`imu_status.cgi`、`radio_status.cgi` | — | Device、HWV/MODEL、SWV |
 
+### 登录、改密码、源列表、重启（`web2-lighttpd-300s.txt`、`web2-surveyor-300s.txt`）
+
+第二次网页采集 300 s，用户依次登出登录、改密码再改回、获取 NTRIP 源列表、浏览其余页面，最后点击重启（设备随之重启，采集在重启前结束）。
+
+| CGI | 请求字段 | 应答 |
+| --- | --- | --- |
+| `login.cgi` | NAME、PASSWORD | `{"Res":"Success"}`，没有 Set-Cookie 或会话令牌 |
+| `password.cgi` | OPWD、NPWD、CPWD | Res |
+| `source_list.cgi` | CasterAddress、CasterPort | SourceList[]、Res（设备未联网，本次为空列表） |
+| `remote.cgi` | — | RUPDATE、RCONNECT、Res |
+| `restart.cgi` | — | Res |
+
+- **登录只在前端生效**：`login.cgi` 不下发任何会话凭据，其他 CGI 也不校验，知道 URL 即可直接调用（包括 `restart.cgi`、`password.cgi`）。新实现需要服务端会话。
+- **改密码**：经共享内存交给 Surveyor，随后 Surveyor 执行两次 `sh -c sync`；密码写入 `ConfigFile.txt` 的 `USER`/`PASSWORD` 项（明文，推测）。
+- **重启**：Surveyor 依次 `echo 79 > /sys/class/gpio/export`、设为输出、写 0，约 5 s 后执行 `reboot`。GPIO79 的作用（外设断电或通知 HC32）未确认。
+- **配置文件**：`ConfigFile.txt` 与 `AutoBase.txt` 约每 30 s 无条件重写一次，以 `O_RDWR|O_CREAT` 原地覆盖，不经临时文件和 rename；写入中途掉电可能损坏配置。新实现只在变化时写，并采用临时文件 + fsync + rename。
+- 本次 Surveyor 跟踪未包含 `connect`/`socket`，源列表由谁连接 Caster 尚未确认（设备也未联网）。
+
 ## 待采集
 
-已完成：启动流程、网页（见上）。
+已完成：启动流程、网页（含登录、改密码、源列表、重启）。
 
 1. App 的 NTRIP、Wi-Fi、注册等其余功能。
-2. 网页中本次未触发的 CGI：登录/改密码、重启/恢复出厂、各类升级、NTRIP 源列表（`source_list.cgi`）等。
-3. 共享内存三个段的布局：从 CGI 的 DWARF 导出结构体，并在设置前后转储对比。
+2. 设备联网后重采源列表，跟踪 `socket`/`connect`，确认连接 Caster 的进程与 NTRIP 请求格式。
+3. 恢复出厂和各类升级：需要已知可用的升级包，单独安排。
+4. 共享内存三个段的布局：从 CGI 的 DWARF 导出结构体，并在设置前后转储对比。
