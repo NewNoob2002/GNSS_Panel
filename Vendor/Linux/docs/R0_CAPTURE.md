@@ -143,10 +143,45 @@ AT&V                        回读校验
 
 第二次设置只有 `ATS300` 由 2 变为 1。模块上电或重启时输出 `into boot`、`CONNECT 115200`。`AT&V` 回读显示模块为 **Harxon HX-DU1022D-NB400**（固件 C035.02.02），并给出寄存器含义：S102 串口波特率、S103 空中速率、S108 输出功率、S127 调制方式、S131/S132 当前发/收频率、S186 协议、S226 兼容类型。
 
+## 网页（`web-lighttpd-240s.txt`、`web-surveyor-240s.txt`）
+
+同时跟踪 lighttpd（`-f` 跟随其派生的 CGI）与 Surveyor 240 s，期间用户浏览并修改网页设置。用 `Vendor/Linux/tools/r0/cgi_extract.py LOG --summary [--jsonl OUT]` 按进程提取每次 CGI 调用。
+
+- **请求/应答**：浏览器 POST JSON 到 `/cgi-bin/<名>.cgi`，CGI 从标准输入读请求体、向标准输出写 `Content-type: application/text;charset=utf-8` 加 JSON。多数查询类 CGI 没有请求体；带请求体的用 `Key` 区分操作（`workmode.cgi`：1 查询、2 设置基站、3 停止基站；`record.cgi`：1、3）。
+- **CGI 不读写配置文件**，只经三组共享内存加信号量与 Surveyor 交换数据；`get_file.cgi`、`download_file.cgi` 直接读 SD 卡上的记录文件（`/mnt/mmc/mmcblk0/<…>/<日期>/<文件>`）。
+- **Surveyor 轮询共享内存**：240 s 内约 22.8 万次 `semop`（约 950 次/秒），在单核设备上开销明显；复刻时改为事件通知。
+- **生效与持久化**：网页设置基站后，板卡立即收到 `mode base 0`、`config undulation 0.0`、`mode base 0 <纬度> <经度> <高程>`；停止后为 `fix none`、`mode rover`、`CONFIG RTK TIMEOUT 30`。设置电台数据链（`set_data_trans.cgi`）后整组重发常规输出与 RTCM 输出。`ConfigFile.txt` 和 `AutoBase.txt` 在设置约 6 s 后整文件重写。
+- **安全问题**：`wifi.cgi`、`lte.cgi` 的应答以明文返回 Wi-Fi 和 APN 密码；本次采集中没有看到任何 CGI 校验登录状态。新实现应要求登录并不回传密码。
+
+本次调用到的 CGI 及字段（只列字段名）：
+
+| CGI | 请求字段 | 应答字段 |
+| --- | --- | --- |
+| `device.cgi` | — | Device、HWV、SWV、OEMV、RDV、WEBV、MAC、PSN |
+| `status.cgi` | — | WorkMode、PowerStatus、battery、FSC、TSC |
+| `position.cgi` | — | BESTPOSA、TIMEA、GPRMC、HEADING、SATINFO、AUXSATINFO |
+| `satellite_track.cgi` | — | Track.{GPS,BDS,GLONASS,GALILEO,QZSS,SBAS}.State、Track.SBAS.Sys、Angle、Smooth、Res |
+| `workmode.cgi` | Key、Mode、Station.{ID,StationState,Height,Coordinate.{Longitude,Latitude}.{DEG,MIN,SEC,HEM}} | Mode、Rover/SinglePoint.{PPS,EVENT,CLK}、Station.…（共 73 个字段） |
+| `get_data_trans.cgi` | — | DataTrans[].{TransID,Port,BaudRate,Check,Startup,DataStreamType,Messages[][].{ID,Name,Interval}} |
+| `set_data_trans.cgi` | DataTrans.{TransID,WorkMode,Model,Channel,RXFREQ,TXFREQ,Protocol,ABR,Power,FEC,Startup,DataStreamType,Messages[]} | Res |
+| `record.cgi` | Key、Record.{ID,Name,Mode,State,Format,DataInterval,FileInterval,MarkerName,Recycling,Space} | Record[].（同左）、Res、error |
+| `get_record.cgi` | — | Record[].{ID,Name} |
+| `get_file.cgi` | GetFile.{Disk,Date,FileType} | File[].{Name,Size} |
+| `download_file.cgi` | Download.{Disk,Date,FileType,Name,Size} | 文件内容 |
+| `storage.cgi` | — | Storage.{FSC,TSC} |
+| `lte.cgi` | APN、USR、PWD、AUTH、Start、Stop | IMEI、SIMID、SIMState、ISP、Signal、NetState、IP、AUTH、Config.{APN,USR,PWD}、Res |
+| `wifi.cgi` | — | Mode、State、SSID、PWD、SECU、IP、Res |
+| `set_antenna.cgi` | — | Type、Height、Measure |
+| `headingoffset.cgi` | — | HeadingOffset |
+| `natapp.cgi`、`ngrok.cgi` | — | State、DN、Authtoken、Res |
+| `remote.cgi` | — | RCONNECT、RUPDATE、Res |
+| `service_life.cgi` | — | Date |
+| `mcu_status.cgi`、`imu_status.cgi`、`radio_status.cgi` | — | Device、HWV/MODEL、SWV |
+
 ## 待采集
 
-已完成：启动流程（见上）。
+已完成：启动流程、网页（见上）。
 
-
-1. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
-2. App 的 NTRIP、Wi-Fi、注册等其余功能。
+1. App 的 NTRIP、Wi-Fi、注册等其余功能。
+2. 网页中本次未触发的 CGI：登录/改密码、重启/恢复出厂、各类升级、NTRIP 源列表（`source_list.cgi`）等。
+3. 共享内存三个段的布局：从 CGI 的 DWARF 导出结构体，并在设置前后转储对比。
