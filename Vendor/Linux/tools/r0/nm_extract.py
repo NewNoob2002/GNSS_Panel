@@ -30,6 +30,18 @@ LINE_RE = re.compile(
     r'^(?:\[pid\s+(?P<tid>\d+)\]\s+)?(?P<ts>\d\d:\d\d:\d\d\.\d+)\s+'
     r'(?P<op>read|write)\((?P<fd>\d+)<(?P<path>[^>]*)>,\s+"(?P<data>(?:[^"\\]|\\.)*)"(?P<trunc>\.\.\.)?'
 )
+# strace -f 在多线程阻塞调用时拆成两行，数据在 resumed 行，fd 路径只在 unfinished 行：
+#   [pid  1383] 01:31:37.643991 read(7</dev/ttyHS0> <unfinished ...>
+#   [pid  1383] 01:31:37.644804 <... read resumed>, "+BTSPPDISCONN:0,...", 1024) = 37
+UNFINISHED_RE = re.compile(
+    r'^(?:\[pid\s+(?P<tid>\d+)\]\s+)?(?P<ts>\d\d:\d\d:\d\d\.\d+)\s+'
+    r'(?P<op>read|write)\((?P<fd>\d+)<(?P<path>[^>]*)>(?:,\s+"(?P<data>(?:[^"\\]|\\.)*)"(?P<trunc>\.\.\.)?.*)?'
+    r'\s+<unfinished \.\.\.>'
+)
+RESUMED_RE = re.compile(
+    r'^(?:\[pid\s+(?P<tid>\d+)\]\s+)?(?P<ts>\d\d:\d\d:\d\d\.\d+)\s+<\.\.\. (?P<op>read|write) resumed>'
+    r'(?:,\s+"(?P<data>(?:[^"\\]|\\.)*)"(?P<trunc>\.\.\.)?)?'
+)
 ESCAPES = {"n": 0x0A, "r": 0x0D, "t": 0x09, "v": 0x0B, "f": 0x0C, "\\": 0x5C, '"': 0x22}
 
 TYPE_NAMES = {0: "query", 1: "query_resp", 2: "set", 3: "set_resp", 5: "error"}
@@ -62,6 +74,35 @@ def unescape(text):
             out.append(ord(nxt))
             i += 2
     return bytes(out)
+
+
+def iter_calls(lines):
+    """逐个产出带数据的 read/write：(时间, 线程, 'read'|'write', 路径, 字节, 是否截断)。
+
+    write 的数据在调用入口就已打印，unfinished 行即可产出；read 的数据在 resumed 行，
+    需按线程配对回 unfinished 行上的 fd 路径。
+    """
+    pending = {}
+    for line in lines:
+        unfinished = UNFINISHED_RE.match(line)
+        if unfinished:
+            if unfinished["data"] is not None:
+                yield (unfinished["ts"], unfinished["tid"], unfinished["op"], unfinished["path"],
+                       unescape(unfinished["data"]), bool(unfinished["trunc"]))
+            else:
+                pending[unfinished["tid"]] = (unfinished["op"], unfinished["path"])
+            continue
+        resumed = RESUMED_RE.match(line)
+        if resumed:
+            started = pending.pop(resumed["tid"], None)
+            if started and started[0] == resumed["op"] and resumed["data"] is not None:
+                yield (resumed["ts"], resumed["tid"], resumed["op"], started[1], unescape(resumed["data"]),
+                       bool(resumed["trunc"]))
+            continue
+        match = LINE_RE.match(line)
+        if match:
+            yield (match["ts"], match["tid"], match["op"], match["path"], unescape(match["data"]),
+                   bool(match["trunc"]))
 
 
 def parse_frames(stream):
@@ -114,17 +155,13 @@ def main(argv=None):
     marks = defaultdict(list)
     truncated = Counter()
     with open(args.log, encoding="utf-8", errors="replace") as log:
-        for line in log:
-            match = LINE_RE.match(line)
-            if not match:
-                continue
-            path = match["path"]
+        for ts, tid, op, path, data, trunc in iter_calls(log):
             if args.path and not any(p in path for p in args.path):
                 continue
-            key = (path, "rx" if match["op"] == "read" else "tx")
-            marks[key].append((len(streams[key]), match["ts"], match["tid"]))
-            streams[key] += unescape(match["data"])
-            if match["trunc"]:
+            key = (path, "rx" if op == "read" else "tx")
+            marks[key].append((len(streams[key]), ts, tid))
+            streams[key] += data
+            if trunc:
                 truncated[key] += 1
 
     records = []

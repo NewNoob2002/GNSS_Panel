@@ -13,13 +13,14 @@
       -e trace=read,write,ioctl,open,openat,close,readv,writev,send,recv,sendto,recvfrom 2>&1' > out/r0-capture/LOG.txt
   ```
 
-- 帧提取：`Vendor/Linux/tools/r0/nm_extract.py LOG --path ttyHS0 --path i2c-2 --summary [--jsonl OUT]`。
+- 帧提取：`Vendor/Linux/tools/r0/nm_extract.py LOG --path ttyHS0 --path i2c-2 --summary [--jsonl OUT]`。`strace -f` 会把多线程中阻塞的调用拆成 `<unfinished ...>` 和 `<... read resumed>` 两行，脚本按线程配对后再取数据（早期版本漏掉了 resumed 行，第一份日志从 531 帧更正为 666 帧）。
 - 每次采集后确认 Surveyor `State: S`、`TracerPid: 0`；ptrace 会拉长系统调用耗时，采集期间的时序不代表正常运行。
 
 | 日志 | 时间 | 场景 |
 | --- | --- | --- |
 | `baseline-10s.txt` | 10 s | 无手机连接 |
-| `app-session-180s.txt` | 180 s | 测试 App 经蓝牙连接，查询并修改工作模式、电台、记录等配置 |
+| `app-session-180s.txt` | 180 s | 测试 App 经蓝牙连接，查询并修改工作模式、电台、记录等配置，最后断开 |
+| `bt-connect-cycle-240s.txt` | 240 s | 从未连接开始，App 连接、查询、断开，重复两次 |
 
 ## 端口对应关系
 
@@ -35,22 +36,31 @@
 
 主线程约每秒 35 次读取 `qpnp-vadc-8/vbat_sns` 并写 GPIO22（用途未确认）。
 
-## NM 帧格式（已用 531 帧验证）
+## NM 帧格式（已用两份日志共 1442 帧验证）
 
 ```text
 AA 44 18 | 14 | id u16 LE | RES1 u16 | time u32 | len u16 LE | RES2 u16 | sender | type | protocol | interval | payload[len] | CRC32 u32 LE
 ```
 
-- CRC32 为标准反射 CRC（与 `zlib.crc32` 一致），覆盖帧头与载荷；两次采集中全部帧校验通过。
+- CRC32 为标准反射 CRC（与 `zlib.crc32` 一致），覆盖帧头与载荷；全部帧校验通过。
 - `type`：0 查询、1 查询应答、2 设置、3 设置应答（5 错误见参考实现，本次未出现）。
 - `sender` 实测值：手机 App → 设备为 **2**；设备 → App 为 1；Surveyor → HC32 为 0（查询）或 1（设置）；HC32 → Surveyor 为 3。与参考实现注释（0 App、1 设备、2 面板）不一致，以实测为准。
 - 查询请求的载荷为 2 字节，取值 `00 00` 或 `01 00`（含义待确认）；本次所有设置应答的载荷均为 `01 00`（推测为成功）。
 
 ## 手机 App（蓝牙 SPP）
 
-- 模块控制：未连接时 Surveyor 仍把 NMEA/Unicore 数据写进模块，模块按 AT 命令解析并回 `ERROR`（原版行为，复刻时不必保留）；App 连接后 Surveyor 发 `AT+BTSPPSEND`，模块回 `OK` 和 `>` 进入透传，此后双向为原始字节。本次采集未看到连接/断开事件本身（App 在采集开始前已连接，且采集结束前未断开），连接检测方式待下一次采集确认。
+- 模块控制（AT 命令，两份日志各次连接一致）：
+
+  ```text
+  模块 → +BTSPPCONN:0,"<手机 MAC>"       App 连接
+  主机 → AT+BTSPPSEND                     约 3 ms 内发出
+  模块 → AT+BTSPPSEND / OK / >            进入透传，此后双向为原始字节
+  模块 → +BTSPPDISCONN:0,"<手机 MAC>"    App 断开，模块退出透传
+  ```
+
+  断开后 Surveyor 写 GPIO23 为 0（推测为蓝牙指示灯）。未连接时 Surveyor 仍把 NMEA/Unicore 数据写进模块，模块按 AT 命令解析并回 `ERROR`；这是原版的多余行为，复刻时不必保留。
 - 透传期间，Surveyor 在 NM 应答之间持续发送 NMEA、`$GPFMI`、`#SATSINFOA`（约 5 s 一次）、`#BASEINFOA`。
-- App 发送的数据中还有非 NM 的二进制段（推测为 RTCM 差分转发），需单独确认。
+- App 完成初始查询后，持续把 **RTCM3 差分数据**（`D3 00` 开头的帧，约每秒一批）经 SPP 发给设备，即手机端 NTRIP 的差分经蓝牙转发；Surveyor 随后向 GNSS 板卡串口（ttyHSL2）写入 RTCM。因此 SPP 接收端必须同时解析 NM 帧和 RTCM3 帧（与参考实现的 `BluetoothAPP`/`BluetoothRTCM` 两个解析器一致）。
 
 本次出现的消息 ID（App → 设备的请求，名称参照 NEMA2000_ESP 参考实现；参考实现中没有的标“未知”）：
 
@@ -59,7 +69,7 @@ AA 44 18 | 14 | id u16 LE | RES1 u16 | time u32 | len u16 LE | RES2 u16 | sender
 | 0x01 | ✓ | | 136 | 型号/设备信息 |
 | 0x02 | ✓ | | 41 | 设备状态 |
 | 0x03 | ✓ | | 16 | 电池/存储 |
-| 0x04、0x05 | ✓（0x04） | | 2 | GNSS 消息开关（参考实现） |
+| 0x04、0x05 | ✓ | | 2（设置应答） | GNSS 消息开关（参考实现） |
 | 0x06 | ✓ | | 12 | 卫星跟踪 |
 | 0x07 | ✓ | ✓（48） | 48 | 工作模式 |
 | 0x09 | ✓ | ✓（94） | 96 | 未知 |
@@ -67,17 +77,14 @@ AA 44 18 | 14 | id u16 LE | RES1 u16 | time u32 | len u16 LE | RES2 u16 | sender
 | 0x13 | ✓ | | 132 | 未知 |
 | 0x14 | ✓ | ✓（28） | 28 | 电台配置；设置后 Surveyor 对 ttyHSL0 下发 AT 序列 |
 | 0x15 | ✓ | ✓（50） | 50 | 记录配置 |
-| 0x21–0x23 | ✓ | | 2 | 参考实现中为设置类 |
+| 0x21–0x23、0x25、0x29、0x36 | ✓ | | 2（设置应答） | 查询后以设置应答回复；参考实现中多为设置/ACK 类 |
 | 0x24 | | ✓（16） | 2 | IMU 天线高 |
-| 0x25 | | | 2 | 设备主动发出的设置应答 |
 | 0x27 | | ✓（4） | 2 | 手机网络配置 |
 | 0x28 | ✓ | | 8 | Wi-Fi 控制 |
-| 0x29 | ✓ | | 2 | 参考实现中为设置类 |
-| 0x30 | | | 82 | 注册信息（未见对应请求） |
-| 0x32 | ✓ | | 16 | 记录天线高 |
+| 0x30 | ✓ | | 82 | 注册信息 |
+| 0x32 | ✓ | ✓（12） | 16 | 记录天线高 |
 | 0x33 | ✓ | ✓（4） | 4 | 未知 |
 | 0x34 | ✓ | ✓（8） | 8 | 未知（参考实现中直接 ACK） |
-| 0x36 | | | 2 | 未见对应请求 |
 
 逐帧载荷在 `out/r0-capture/app-session-frames.jsonl`。字段布局需结合 Surveyor `NM_Protocol_*` 的反汇编逐个确认。
 
@@ -100,7 +107,6 @@ AT&V                        回读校验
 
 ## 待采集
 
-1. 从未连接开始，完整采集一次蓝牙连接和断开，确认连接检测方式（AT 事件、GPIO 还是轮询）。
-2. 重启 Surveyor 并从启动开始跟踪，获取 GNSS 板卡、电台、蓝牙模块的初始化命令（会短暂中断设备，需事先确认）。
-3. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
-4. App 的 NTRIP、Wi-Fi、注册等其余功能。
+1. 重启 Surveyor 并从启动开始跟踪，获取 GNSS 板卡、电台、蓝牙模块的初始化命令（会短暂中断设备，需事先确认）。
+2. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
+3. App 的 NTRIP、Wi-Fi、注册等其余功能。
