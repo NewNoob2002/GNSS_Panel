@@ -21,20 +21,23 @@
 | `baseline-10s.txt` | 10 s | 无手机连接 |
 | `app-session-180s.txt` | 180 s | 测试 App 经蓝牙连接，查询并修改工作模式、电台、记录等配置，最后断开 |
 | `bt-connect-cycle-240s.txt` | 240 s | 从未连接开始，App 连接、查询、断开，重复两次 |
+| `startup-90s.txt` | 90 s | 停止原 Surveyor，从 exec 起跟踪重新启动的进程（见“启动流程”） |
 
 ## 端口对应关系
 
-| 设备 | Surveyor fd | 实测用途 |
-| --- | --- | --- |
-| `/dev/ttyHS0` | 7 | **蓝牙模块**（AT 命令 + SPP 透传），手机 NM 协议走这里 |
-| `/dev/ttyHSL0` | 33 | **电台模块**（AT 命令配置） |
-| `/dev/ttyHSL1` | 9 | `$GPFMI` 语句（推测为倾斜补偿/IMU 输出） |
-| `/dev/ttyHSL2` | 6 | **GNSS 板卡 COM2**：Unicore `#BESTPOSA`、`#TIMEA` 与 NMEA GGA/RMC/GSA/GST/ZDA |
-| `/dev/i2c-2` | 5 | **HC32 面板**，同样使用 NM 帧，约 1.7 次/秒轮询 |
-| `/dev/tty0` | 1、2 | `-d 7` 调试日志，打印命令名与十六进制帧，可作为逆向对照 |
-| `ConfigFile.txt`、`AutoBase.txt` | 34 | 配置修改后整文件重写（逐行 write） |
+fd 号随启动顺序变化，下表为原进程（PID 1363）的值。
 
-主线程约每秒 35 次读取 `qpnp-vadc-8/vbat_sns` 并写 GPIO22（用途未确认）。
+| 设备 | 原 fd | 波特率 | 实测用途 |
+| --- | --- | --- | --- |
+| `/dev/ttyHS0` | 7 | 921600 | **蓝牙模块**，ESP-AT 风格命令（推测为运行 AT 固件的 ESP32）+ SPP 透传，手机 NM 协议走这里 |
+| `/dev/ttyHSL0` | 33 | 115200 | **电台模块** Harxon HX-DU1022D-NB400（AT 命令配置） |
+| `/dev/ttyHSL1` | 9 | 115200 | **惯导/倾斜补偿模块 IM19**（固件 `IM19_H2_B2.2_A6.1`），AT 命令配置，输出 `$GPFMI` |
+| `/dev/ttyHSL2` | 6 | 先 115200，后 921600 | **GNSS 板卡 UM980**（固件 `R4.10Build11492`）COM2：Unicore `#BESTPOSA`、`#TIMEA` 与 NMEA |
+| `/dev/i2c-2` | 5 | — | **HC32 面板**，同样使用 NM 帧，约 1.7 次/秒轮询；EEPROM 在 `2-0050` |
+| `/dev/tty0` | 1、2 | — | `-d 7` 调试日志，打印命令名与十六进制帧，可作为逆向对照 |
+| `ConfigFile.txt`、`AutoBase.txt` | 34 | — | 配置修改后整文件重写（逐行 write） |
+
+UM980 的 COM3 以 5 Hz 向 IM19 提供 `bestposb`、`psrvelb`、`gpgga`（IM19 的 `Gnss Port: Physical Uart2`），两侧 PPS 均为下降沿。主线程约每秒 35 次读取 `qpnp-vadc-8/vbat_sns` 并写 GPIO22；启动时 Surveyor 先执行 `killall feed_watchdog`，推测 GPIO22 是硬件看门狗喂狗，由 Surveyor 接管。
 
 ## NM 帧格式（已用两份日志共 1442 帧验证）
 
@@ -88,6 +91,21 @@ AA 44 18 | 14 | id u16 LE | RES1 u16 | time u32 | len u16 LE | RES2 u16 | sender
 
 逐帧载荷在 `out/r0-capture/app-session-frames.jsonl`。字段布局需结合 Surveyor `NM_Protocol_*` 的反汇编逐个确认。
 
+## 启动流程（`startup-90s.txt`）
+
+2026-10-28 经用户同意，停止原 Surveyor（SIGTERM 即退出），用 `setsid sh -c 'echo $$ > /tmp/sv.pid; sleep 2; cd …/apps && exec ./Surveyor -d 7'`（stdin `/dev/null`、输出 `/dev/tty0`，与启动脚本一致）重新启动，并在 exec 前用 `strace -p` 附加。90 s 后自动解除跟踪；新进程（PID 5690）父进程为 init，打开的设备与原进程相同，三个共享内存段重新附加（nattch 1），线程数 15（原进程 16，差异原因未查）。
+
+按时间顺序：
+
+1. **IPC**：`semget`/`shmget` 三组固定 key（`0xbb8`/`0xd80` 16608 B、`0xfa0`/`0x11d7` 34464 B、`0x7d0`/`0x929` 49592 B），`IPC_CREAT|0666`，已存在时直接复用。
+2. **面板（I²C）**：依次设置 0x03、查询 0x01、0x02，设置 0x06，查询 0x07，设置 0x08、0x09，查询 0x0A，设置 0x0D、0x0C，查询 0x0B，之后进入 0x02/0x03 轮询。
+3. **蓝牙模块**：`+++`（退出透传）→ `AT+BTINIT=1` → `AT+CWMODE=0`（关闭模块 Wi-Fi）→ `AT+BTSPPINIT=2` → `AT+BTNAME="<设备名>"` → `AT+BTSCANMODE=2` → `AT+BTSECPARAM=3,1,"<固定 PIN>"` → `AT+BTSPPSTART`，每条约间隔 0.5 s。PIN 为固件内置的固定值（见原始日志），兼容现有 App 时需沿用。
+4. **IM19**：`AT+VERSION`、`AT+NAVI_OUTPUT=UART1,OFF`、`AT+LEVER_ARM=x,y,z`、`AT+CLUB_VECTOR=0,0,0.0682`、`AT+GNSS_CARD=UNICORE`、`AT+INSTALL_ANGLE=0,0,0`、`AT+WORK_MODE=152`、`AT+READ_PARA=SYSTEM`、`AT+NASC_OUTPUT=UART1,ON`。回读的杆臂值与本次写入值不同（写 0.021707/0.019022，读 0.01592/0.02069），原因待查。
+5. **UM980**：`mode com2 compass compass on`（本板卡不支持）→ `unlogall` → `versiona` → 常规输出组 → `config com1 115200` 与 `unlog com1 …` → `config com3 115200` 与 `unlog com3 …` → `config event disable`、`mask 5`、`config smooth disable`（板卡回 MISSING FIELD）、`mask qzss`、`CONFIG SBAS DISABLE` → `fix none`、`mode rover`、`CONFIG RTK TIMEOUT 30` → `CONFIG PPS ENABLE GPS NEGATIVE 500000 1000 0 0` → `log com3 bestposb/psrvelb ontime 0.20`、`gpgga com3 0.20`。
+6. **电台**：`AT&V` 回读后写 `ATS102=1`、`AT&W`。
+7. **外部命令**（`sh -c`）：`killall feed_watchdog`；在 SD 卡查找 `Surveyor-*V15.zip`（SD 卡升级）；`ifconfig wlan0 192.168.10.12`、`brctl delif bridge0 wlan0`，用 `sed -i` 改写 `/etc/udhcpd.conf` 的地址池与网关后重启 `udhcpd`（Wi-Fi AP 网段）；`mount /dev/mmcblk0 /mnt/mmc/mmcblk0`；`pgrep natapp/ngrok` 检查内网穿透进程。
+8. **其他**：从 EEPROM 读出 `DeviceModule:X1Pro` 与产品编号，随后日志打印 `after decrypt`，即注册码经 DES 解密（对应 `RegConf`、`des.c`），算法与密钥需在 R1 静态分析中确认。`socket(AF_IB, …)` 在这个 3.18 MSM 内核上实为 MSM IPC Router（QMI），strace 按新内核的协议族编号显示。
+
 ## 数据转发（原版行为）
 
 Surveyor 把从蓝牙模块（ttyHS0）和电台模块（ttyHSL0）**读到的全部数据原样写给 GNSS 板卡（ttyHSL2）**，包括 AT 事件、NM 帧、NMEA 回显和电台的 `AT&V` 输出。目的显然是把手机或电台收到的 RTCM 差分交给板卡，但没有过滤：板卡对其余内容回 `PARSING FAILD NO MATCHING FUNC` 或 `GRAMMAR ERROR` 后丢弃。复刻时只转发解析出的完整 RTCM3 帧。
@@ -127,6 +145,8 @@ AT&V                        回读校验
 
 ## 待采集
 
-1. 重启 Surveyor 并从启动开始跟踪，获取上电时对板卡、电台、蓝牙模块的初始化命令（会短暂中断设备）。2026-10-28 在用户同意后尝试，被 Claude Code 自动模式拦截，未执行；切换工作模式时的板卡命令已从上面的采集中获得。
-2. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
-3. App 的 NTRIP、Wi-Fi、注册等其余功能。
+已完成：启动流程（见上）。
+
+
+1. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
+2. App 的 NTRIP、Wi-Fi、注册等其余功能。
