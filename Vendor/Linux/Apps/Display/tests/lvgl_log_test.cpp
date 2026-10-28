@@ -31,17 +31,10 @@ main() {
     LV_LOG_WARN("warning 100%%");
     LV_LOG_ERROR("failure");
     LV_LOG_USER("user");
-#if APP_LOG_BUILD_DEBUG
-    // Debug 从 INFO 起：TRACE 为逐次内存分配与定时器调度，过于密集。
-    static_assert(LV_LOG_LEVEL == LV_LOG_LEVEL_INFO);
-    assert(messages.size() == 4);
-    assert(messages[0].level == APP_LOG_DEBUG && messages[0].text.find("object created") != std::string::npos);
-    const unsigned offset = 1;
-#else
+    // Debug/Release 均从 WARN 起：TRACE/INFO 为逐次分配、对象创建与重绘细节，板端过于密集。
     static_assert(LV_LOG_LEVEL == LV_LOG_LEVEL_WARN);
     assert(messages.size() == 3);
     const unsigned offset = 0;
-#endif
     assert(messages[offset].level == APP_LOG_WARN);
     assert(messages[offset].text.find("warning 100%") != std::string::npos);
     assert(messages[offset + 1].level == APP_LOG_ERROR);
@@ -55,9 +48,19 @@ main() {
     assert(messages.size() == count);
     LV_LOG_ERROR("delivered");
     assert(messages.size() == count + 1);
+    // 临时调低 LV_LOG_LEVEL 时 INFO 仍映射 DEBUG（Release 编译裁剪 DEBUG），直接调用回调验证映射。
+    assert(app_log_set_level(APP_LOG_DEBUG));
+    app_lvgl_log(LV_LOG_LEVEL_INFO, "object created\n");
+#if APP_LOG_BUILD_DEBUG
+    const auto mapped = count + 2;
+    assert(messages.back().level == APP_LOG_DEBUG && messages.back().text == "object created");
+#else
+    const auto mapped = count + 1;
+#endif
+    assert(messages.size() == mapped);
     app_lvgl_log(LV_LOG_LEVEL_NONE, "ignored");
     app_lvgl_log(LV_LOG_LEVEL_ERROR, nullptr);
-    assert(messages.size() == count + 1);
+    assert(messages.size() == mapped);
     app_log_set_sink(nullptr, nullptr);
     lv_deinit();
 }

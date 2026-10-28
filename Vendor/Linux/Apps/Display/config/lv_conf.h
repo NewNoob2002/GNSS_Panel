@@ -105,14 +105,10 @@
 #define LV_MEM_SIZE (128U * 1024U)
 #define LV_DEF_REFR_PERIOD 16
 
-/* 日志与屏上监控独立，Debug 日志统一交给 app log 回调。 */
+/* 日志与屏上监控独立，交给 app log 回调；LVGL INFO 级刷屏，Debug/Release 均只保留 WARN 及以上。 */
 #define LV_USE_LOG 1
 #define LV_LOG_PRINTF 0
-#if APP_LOG_BUILD_DEBUG
-#define LV_LOG_LEVEL LV_LOG_LEVEL_INFO
-#else
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
-#endif
 
 /* 监控仅在调试固件启用，不改变发布版界面。 */
 #ifdef __CORE_DEBUG
