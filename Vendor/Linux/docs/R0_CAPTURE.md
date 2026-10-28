@@ -88,6 +88,26 @@ AA 44 18 | 14 | id u16 LE | RES1 u16 | time u32 | len u16 LE | RES2 u16 | sender
 
 逐帧载荷在 `out/r0-capture/app-session-frames.jsonl`。字段布局需结合 Surveyor `NM_Protocol_*` 的反汇编逐个确认。
 
+## 数据转发（原版行为）
+
+Surveyor 把从蓝牙模块（ttyHS0）和电台模块（ttyHSL0）**读到的全部数据原样写给 GNSS 板卡（ttyHSL2）**，包括 AT 事件、NM 帧、NMEA 回显和电台的 `AT&V` 输出。目的显然是把手机或电台收到的 RTCM 差分交给板卡，但没有过滤：板卡对其余内容回 `PARSING FAILD NO MATCHING FUNC` 或 `GRAMMAR ERROR` 后丢弃。复刻时只转发解析出的完整 RTCM3 帧。
+
+## GNSS 板卡命令（Unicore UM98X）
+
+板卡对每条命令回显 `$command,<命令>,response: OK*xx`，用 `Vendor/Linux/tools/r0/board_commands.py LOG` 可以列出被识别的命令。本次在 App 修改设置时出现：
+
+| 场景 | 命令序列 |
+| --- | --- |
+| 切换为移动站 | `fix none`、`mode rover`、`CONFIG RTK TIMEOUT 30`，随后 `unlog com2 rtcm1005/1033/1074/1084/1094/1124` |
+| 切换为基站（自启动） | `fix none`、`config undulation 0.0`、`mode base time 10`，随后 `rtcm1005 com2 10`、`rtcm1033 com2 10`、`rtcm1074/1084 com2 2`、`rtcm1094/1124 com2 2 1` |
+| 基站电台/串口输出 | `config com1 115200`、`unlog com1`、`unlog com1 rtcm…` |
+| 常规输出（每次设置后整组重发） | `gpgga com2 1.00`、`gpzda com2 1.00`、`gpgst com2 1.00`、`gprmc com2 1.00`、`gpgsa com2 3.00`、`log com2 timea ontime 1.00`、`log com2 bestposa ontime 1.00`、`satsinfoa com2 5`、`BASEINFOA COM2 5.0` |
+| 开启原始数据记录 | `obsvmb com2 1.000000`、`gpsephb/bdsephb/gloephb/galephb com2 60`、`log com2 qzssrawephema ontime 1`；关闭时逐条 `unlog` |
+| PPP | `CONFIG PPP Disable` |
+| App 连接后 | `gpgga com2 1.00`、`BASEINFOA COM2 5.0` |
+
+该板卡不认识 `log com2 headinga`（无定向功能）、`qzssrawephema` 和误转发的 `MODE RXONLY`，原版仍每次发送；复刻时应按板卡型号和能力选择命令。
+
 ## HC32 面板（I²C）
 
 Surveyor 是主机，HC32 回应（sender 3）。本次出现：查询 0x01（应答 36）、0x02（8，约 1.7 次/秒）、0x07（88）、0x0A（28）、0x0B（24）；设置 0x03（8，与 0x02 同频）、0x06（88）、0x08、0x09（28）、0x0C（24）、0x0D（8）。调试日志把 0x02 标为 `CTRL_CMD_TYPE`、0x0B 标为 `WLAN_Q_CMD`。面板一侧的实现就在本仓库 `Vendor/HC32/Comm` 和 `display_protocol`，可直接对照。
@@ -103,10 +123,10 @@ AT&W                        保存
 AT&V                        回读校验
 ```
 
-第二次设置只有 `ATS300` 由 2 变为 1。模块上电或重启时输出 `into boot`、`CONNECT 115200`。各 S 寄存器的含义需对照电台模块手册。
+第二次设置只有 `ATS300` 由 2 变为 1。模块上电或重启时输出 `into boot`、`CONNECT 115200`。`AT&V` 回读显示模块为 **Harxon HX-DU1022D-NB400**（固件 C035.02.02），并给出寄存器含义：S102 串口波特率、S103 空中速率、S108 输出功率、S127 调制方式、S131/S132 当前发/收频率、S186 协议、S226 兼容类型。
 
 ## 待采集
 
-1. 重启 Surveyor 并从启动开始跟踪，获取 GNSS 板卡、电台、蓝牙模块的初始化命令（会短暂中断设备，需事先确认）。
+1. 重启 Surveyor 并从启动开始跟踪，获取上电时对板卡、电台、蓝牙模块的初始化命令（会短暂中断设备）。2026-10-28 在用户同意后尝试，被 Claude Code 自动模式拦截，未执行；切换工作模式时的板卡命令已从上面的采集中获得。
 2. 网页操作对应的共享内存变化与 `ConfigFile.txt` 写入。
 3. App 的 NTRIP、Wi-Fi、注册等其余功能。
