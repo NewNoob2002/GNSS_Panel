@@ -12,7 +12,7 @@ class StartupView {
     /** Create the standby battery readout and transparent hold-to-start target. */
     void create(lv_obj_t* root);
 
-    /** Stop the charging animation and hold anim before the page is hidden or destroyed. */
+    /** Stop the battery slot and hold anims before the page is hidden or destroyed. */
     void destroy();
 
     /** @brief 绑定时立即渲染 Model 自有值；离页解绑，卸载后不触碰控件。 */
@@ -48,6 +48,7 @@ class StartupView {
         lv_obj_t* bat_caption;
         lv_obj_t* bat_charge;
         lv_obj_t* bat_unit;
+        lv_obj_t* bat_bolt;
         lv_obj_t* bat_voltage;
         lv_obj_t* bat_fill;
 

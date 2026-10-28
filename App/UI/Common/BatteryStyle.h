@@ -55,9 +55,10 @@ inline int32_t charge_start(int32_t width, unsigned percent) {
     return level < cap ? level : cap;
 }
 
-/** 在 LVGL 线程更新：充电时 1.2s 从当前电量扫到满、停留 0.3s 后循环，电量变化后从新起点重启；
- * 非充电时按实际电量静态显示，越界电量截到 100%；无效数据清空槽并停止动画。 */
-inline void update_fill(lv_obj_t* fill, unsigned percent, bool charging, bool valid) {
+/** 在 LVGL 线程更新：充电且 animate 时 1.2s 从当前电量扫到满、停留 0.3s 后循环，电量变化后从新起点重启；
+ * 非充电或 animate 为 false 时按实际电量静态显示（充电仍用充电配色），越界电量截到 100%；
+ * 无效数据清空槽并停止动画。同屏已有状态栏扫动时，页面内的槽应关闭 animate，另用闪电标记充电。 */
+inline void update_fill(lv_obj_t* fill, unsigned percent, bool charging, bool valid, bool animate = true) {
     percent = percent > 100 ? 100 : percent;
     const auto tint = valid ? color(percent, charging) : style::kMuted;
     auto* slot = lv_obj_get_parent(fill);
@@ -65,7 +66,7 @@ inline void update_fill(lv_obj_t* fill, unsigned percent, bool charging, bool va
     lv_obj_set_style_border_color(slot, tint, 0);
     lv_obj_set_style_bg_color(lv_obj_get_child(slot, 1), tint, 0);
     const auto width = lv_obj_get_style_width(slot, LV_PART_MAIN) - 4;
-    if (!valid || !charging) {
+    if (!valid || !charging || !animate) {
         stop(fill);
         set_width(fill, valid ? width * percent / 100 : 0);
         return;
