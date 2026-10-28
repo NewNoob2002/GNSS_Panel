@@ -26,3 +26,8 @@ App/UI/Resource/oem/test-preset-*/
 # Python 字节码缓存（运行 tests/ 与资源工具脚本时生成）
 __pycache__/
 *.pyc
+
+# 第三方工具源码与构建产物（如 strace），按需下载到本地，不入库
+Vendor/Linux/tools/third_party/
+# R0 原始采集（可能含明文凭证），整理脱敏后再入库
+out/r0-capture/
