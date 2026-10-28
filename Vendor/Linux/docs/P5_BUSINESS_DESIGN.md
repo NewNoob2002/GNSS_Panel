@@ -117,8 +117,11 @@ NTRIP    ntrip.c ntripclient.c ntripserver.c ntripcaster.c
 
 做法：
 
-1. **工具链。** 核心代码用现有 `arm-none-linux-gnueabihf` 静态链接（静态程序不受旧系统 softfp/glibc 2.22 的限制，内核 3.18 满足 glibc 3.2 的最低要求），部署到 `/usrdata`。凡是需要 Quectel 库的功能（QMI 拨号、QCMAP、blueware），优先通过现有守护进程、字符设备和 AT 通道完成；确实需要链接 Quectel 库的部分，用 ql-ol-sdk（GCC 4.9，C 语言）编一个小助手进程，通过 socket 与核心通信。**需要找到 ql-ol-sdk**（编译路径为 `/home/X1-EG25/ql-ol-sdk-xl`）。
-2. **流量采集。** 在原 Surveyor 运行时记录它在串口、I²C、SPP 上的收发，作为对照语料。方法是用 ql-ol-sdk 编译一个 LD_PRELOAD 钩子，记录 `read/write/ioctl`；也可以在 HC32 侧或串口线上用逻辑分析仪抓取。这些语料用作协议解码器的回归测试。
+1. **工具链（不依赖 Quectel SDK）。** 核心代码用现有 `arm-none-linux-gnueabihf` 静态链接，部署到 `/usrdata`。静态程序自带 C 库，不受旧系统 softfp/glibc 2.22 的限制；2026-10-28 已在旧机实测：C++17、线程、epoll 的静态程序在内核 3.18.44 上正常运行，strip 后约 1.2 MB。旧机的 scp 需加 `-O`（设备没有 SFTP）。
+   - 不需要 SDK：板卡、数据路由、NTRIP、记录、配置、NM 编解码、`/dev/i2c-2` 面板、System V 共享内存（兼容旧 CGI）。
+   - 用现有设施绕开 SDK：4G 用 `QCMAP_CLI`/`QCMAP_ConnectionManager`（`/data/mobileap_cfg.xml`）或经 `/dev/smd8` 发 AT；Wi-Fi 改 hostapd/QCMAP 配置；蓝牙 SPP 由 Surveyor 启动 blueware（`/usrdata/blueware /etc/bluetooth/blueware.properties`），经 `/dev/bw_spp` 收发数据、用文本命令控制（`command_spp*`），命令格式靠采集确认。
+   - 只有直接链接 Quectel `.so`（`dsi_netctrl`、`libmcm` 等）才需要 ql-ol-sdk 或匹配的 softfp 工具链；仅在上述方法都不可行时考虑。这些平台适配迁移到 RK3506 后都会被替换，不值得为此等待 SDK。
+2. **流量采集。** 用静态编译的 `strace` 附加到原 Surveyor（`-f -y -x -tt -e trace=read,write,ioctl`），记录它在串口、I²C、SPP 上的收发；输出经 ssh 直接传回主机，不占用设备存储。ptrace 是独立进程，不受 ABI 限制。需要逐字节时序时再用逻辑分析仪抓串口或 I²C。采集到的语料作为协议解码器的回归测试。
 3. **静态分析。** 用 Ghidra 分析 `NM_Protocol_*`、`DisplayPanel_*`、板卡初始化和 `Bluetooth_*` 函数，确定消息 ID 和载荷布局；用 CGI 的 DWARF 导出共享内存结构和 JSON 字段。
 4. **切换方式。** 原版 Surveyor 保留不动，在启动脚本中通过一个开关文件选择运行原版还是新版，出问题可以立即退回。只在测试机上替换。
 5. **资源。** 运行时空闲内存只有约 2 MB，新进程的常驻内存应不高于原版；日志写入 tmpfs 并限制大小。
@@ -139,7 +142,7 @@ R1–R4 中与平台无关的代码同时在主机上测试，并持续在 RK350
 
 ## 7. 待确认事项和风险
 
-- ql-ol-sdk 是否能拿到（决定 LD_PRELOAD 采集和 Quectel 助手进程能否实现）。
+- ql-ol-sdk：官方只经 Quectel 销售/FAE 提供，不公开下载；当前方案不依赖它，可向内部同事询问作为备用。
 - 手机 App 的完整功能清单和测试账号；NM 中是否有加密或注册校验（`RegConf`、`des.c` 表明存在 DES 相关逻辑）。
 - K8xx 板卡是否仍需支持；INS（IMU614）、PPK、阿里云 IoT、DDNS/NATAPP/NGROK 是否保留。
 - 网页登录和密码的存储方式；升级包是否加签名。
