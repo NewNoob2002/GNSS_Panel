@@ -4,7 +4,7 @@
 
 ## 采集方法
 
-- 工具：strace 6.17，用 `arm-none-linux-gnueabihf` 静态编译，源码与产物在 `Vendor/Linux/tools/third_party/`（不入库）。旧机 scp 需加 `-O`，BusyBox `timeout` 用 `-t` 指定秒数。
+- 工具：strace 6.17，用 `arm-none-linux-gnueabihf` 静态编译，源码与产物在 `Vendor/Linux/tools/third_party/`（不入库），用 `Vendor/Linux/tools/r0/build_strace.sh` 按固定版本和 SHA256 重建（已验证重建产物与采集所用二进制逐字节一致）。旧机 scp 需加 `-O`，BusyBox `timeout` 用 `-t` 指定秒数。
 - 命令（附加后到时自动以 SIGINT 解除跟踪，输出经 ssh 直接传回主机）：
 
   ```sh
