@@ -1,28 +1,43 @@
+# 构建目录：CMake preset 输出 build/，上板与诊断构建输出 out/（如 out/p3/）
 build/
+out/
+Vendor/Simulator/build/
+Vendor/Simulator/bin/
 
-# Build outputs and generated reports
+# 编译产物与生成报告
 .omx/
 *.axf
 *.elf
 *.hex
+*.bin
 *.map
 *.lst
 *.o
 *.d
+*.a
 *.log
 *.bak
 
-# Simulator build outputs
-Vendor/Simulator/build/
-Vendor/Simulator/bin/
+# 第三方工具源码与构建产物（strace 等）不入库，用 Vendor/Linux/tools/r0/build_strace.sh 按固定版本重建
+Vendor/Linux/tools/third_party/
+# R0 原始采集位于 out/r0-capture/（可能含明文凭证），整理脱敏后再写入 docs
 
-# Personal IDE state
-.vscode/ipch/
-Vendor/Simulator/.idea/
-
-# Vendor/Linux/Apps/Display/tests/oem_presets.py 运行时在 oem/ 下创建的临时客户目录
+# oem_presets.py 运行时在 oem/ 下创建的临时客户目录
 App/UI/Resource/oem/test-preset-*/
 
-# Python 字节码缓存（运行 tests/ 与资源工具脚本时生成）
+# Python 缓存与本地环境
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 编辑器、语言服务器与系统文件（.vscode/ 下的共享配置仍入库）
+.vscode/ipch/
+.idea/
+.cache/
+*.swp
+*~
+.DS_Store
+Thumbs.db

@@ -4,6 +4,7 @@
 #include "UI/PageId.h"
 #include "UI/Common/PageUtils.h"
 #include "UI/Common/PageStyle.h"
+#include "UI/Resource/LogoLayout.h"
 #include <memory>
 
 using namespace page;
@@ -12,6 +13,8 @@ void SystemLoading::onInstalled() {
     setLoadAnimType(PAGE_ANIM::FADE_THROUGH);
     setLoadAnimTime(300);
     setLoadAnimPath(style::panel_transition_path);
+    // 遮罩直接渐变到 Logo 底色，避免先压黑再亮起；FADE_THROUGH 仅本页使用，管理器级颜色不影响其他过渡。
+    getManager()->setFadeThroughColor(lv_color_hex(oem_logo_layout.background));
 }
 
 void SystemLoading::onViewLoad() {

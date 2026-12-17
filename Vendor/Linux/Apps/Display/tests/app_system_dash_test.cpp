@@ -307,6 +307,8 @@ random_battery_events(lv_display_t* display, const std::string& output) {
         auto* digits = lv_obj_get_child(reading, 0);
         auto* unit = lv_obj_get_child(reading, 1);
         assert(lv_obj_is_hidden(digits) == !state.battery_valid);
+        // 待机页以闪电标记充电，电池槽不再扫动，避免与状态栏同时动画。
+        assert(lv_obj_is_hidden(lv_obj_get_child(reading, 2)) == !charging);
         assert(label(reading, state.battery_valid ? text : "N/A"));
         assert(std::strcmp(lv_label_get_text(unit), state.battery_valid ? "%" : "N/A") == 0);
         if (state.battery_valid) { // 电量数字与 % 共用基线（两种字体度量不同）。
@@ -346,7 +348,7 @@ random_battery_events(lv_display_t* display, const std::string& output) {
             }
             const auto target = state.battery_valid ? full_width * percent / 100 : 0;
             auto* animation = lv_anim_get(current, nullptr);
-            if (charging) {
+            if (charging && current == status_fill) {
                 assert(animation && animation->start_value == page::battery::charge_start(full_width, percent)
                        && animation->end_value == full_width);
                 assert(animation->reverse_duration == 0 && !animation->reverse_play_in_progress);
@@ -383,7 +385,7 @@ random_battery_events(lv_display_t* display, const std::string& output) {
             check();
         }
     }
-    // At full actual charge, both slots still sweep (from 4/5 of the slot) and the number stays 100.
+    // At full actual charge, the StatusBar slot still sweeps (from 4/5 of the slot) while Startup stays full.
     advance(10000); // Let Startup's idle timer expose StatusBar for the joint captures.
     state.battery_percent = 100;
     state.charging = false;
@@ -392,20 +394,18 @@ random_battery_events(lv_display_t* display, const std::string& output) {
     test_input::status(state);
     lv_obj_update_layout(lv_screen_active());
     lv_obj_update_layout(lv_layer_top());
-    const auto start = page::battery::charge_start(kStartupBatteryWidth, 100);
     const auto status_start = page::battery::charge_start(kStatusBatteryWidth, 100);
-    assert(lv_obj_get_width(fill) == start && lv_obj_get_width(status_fill) == status_start);
+    assert(lv_obj_get_width(fill) == kStartupBatteryWidth && lv_obj_get_width(status_fill) == status_start);
     capture(display, output, "Startup-StatusBar-charge-empty", on_screen(label(lv_layer_top(), "DEMO")), 0);
     advance(600);
-    assert(lv_obj_get_width(fill) >= start + (kStartupBatteryWidth - start) * 45 / 100
-           && lv_obj_get_width(fill) <= start + (kStartupBatteryWidth - start) * 55 / 100);
+    assert(lv_obj_get_width(fill) == kStartupBatteryWidth);
     assert(lv_obj_get_width(status_fill) > status_start && lv_obj_get_width(status_fill) < kStatusBatteryWidth);
     capture(display, output, "Startup-StatusBar-charge-half", on_screen(label(lv_layer_top(), "DEMO")), 0);
     advance(650);
     assert(lv_obj_get_width(fill) == kStartupBatteryWidth && lv_obj_get_width(status_fill) == kStatusBatteryWidth);
     capture(display, output, "Startup-StatusBar-charge-full", on_screen(label(lv_layer_top(), "DEMO")), 0);
     advance(350);
-    assert(lv_obj_get_width(fill) >= start && lv_obj_get_width(fill) < start + (kStartupBatteryWidth - start) / 6);
+    assert(lv_obj_get_width(fill) == kStartupBatteryWidth);
     assert(lv_obj_get_width(status_fill) >= status_start && lv_obj_get_width(status_fill) < status_start + 2);
     auto* reading = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(fill)), 2);
     assert(label(reading, "100") && label(reading, "%"));
@@ -426,27 +426,24 @@ random_battery_events(lv_display_t* display, const std::string& output) {
                                                        : 0);
         modes |= state.charging ? 2u : 1u;
         check();
-        bool moved = false, status_moved = false, saw_reset = false;
-        auto previous_width = lv_obj_get_width(fill);
+        bool status_moved = false;
+        const auto first_width = lv_obj_get_width(fill);
         const auto first_status_width = lv_obj_get_width(status_fill);
         // Keep publishing throughout two animation cycles, just like the SDL host loop.
         for (unsigned frame = 0; frame < 15; ++frame) {
             advance(160);
             check();
-            const auto current_width = lv_obj_get_width(fill);
-            moved |= current_width != previous_width;
-            saw_reset |= current_width < previous_width;
+            assert(lv_obj_get_width(fill) == first_width);
             status_moved |= lv_obj_get_width(status_fill) != first_status_width;
-            previous_width = current_width;
         }
         if (state.charging)
-            assert(moved && status_moved && saw_reset); // Sweep from the level to full and restart, even at 100%.
+            assert(status_moved); // Only the StatusBar sweeps from the level to full, even at 100%.
         if (event < 4)
             capture(display, output, "Startup-random-42-" + std::to_string(event),
                     on_screen(label(lv_layer_top(), "DEMO")), 0);
     }
     assert(levels == 15 && modes == 3);
-    // Retained/cached or recreated Startup must restart charging after a return.
+    // Retained/cached or recreated Startup must restore the charging mark after a return.
     state.battery_percent = 40;
     state.charging = true;
     for (unsigned visit = 0; visit < 2; ++visit) {

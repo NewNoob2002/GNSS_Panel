@@ -4,6 +4,7 @@
 #include <cstring>
 #include <initializer_list>
 #include "UI/Common/PageStyle.h"
+#include "UI/Resource/LogoLayout.h"
 #include "UI/Resource/LogoParts.h"
 #include "UI/Resource/DeviceNameLayout.h"
 #include "oem_config.h"
@@ -152,7 +153,8 @@ void SystemLoadingView::create(lv_obj_t* root, const std::array<i18n::TextId, kS
 }
 
 void SystemLoadingView::prepare_logo() {
-    lv_obj_set_style_bg_color(lv_obj_get_parent(ui_.logo_container), lv_color_black(), 0);
+    // 与 FADE_THROUGH 遮罩同色，切屏结束无跳变；LogoReveal 的背景淡入叠在同色上不可见。
+    lv_obj_set_style_bg_color(lv_obj_get_parent(ui_.logo_container), lv_color_hex(oem_logo_layout.background), 0);
     lv_obj_set_hidden(ui_.cont, true);
     lv_obj_set_hidden(ui_.logo_container, true);
 }

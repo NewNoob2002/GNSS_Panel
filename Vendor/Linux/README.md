@@ -36,6 +36,8 @@ build/linux-survey/Apps/Survey/survey_app
 - [P3 屏驱动实施与验收](docs/P3_DISPLAY.md)：协议、SPI/GPIO、测试图、实屏结果与剩余验收项。
 - [P4 应用迁移与实屏试运行](docs/P4_APPLICATION.md)：页面路由、状态栏、按键行为及试运行条件。
 - [UI 优化与页面结构](docs/UI_PAGES_OPTIMIZATION_PLAN.md)：`feature/page-ui-optimization` 上的 SystemDash 系统菜单、英俄预览、每页 Controller/View/Model、DataNode 数据层、两路 GPIO 输入与 RAM/电源模拟；真实后端及量产 GPIO line/有效电平仍待板端确认。
+- [P5 业务层设计](docs/P5_BUSINESS_DESIGN.md)：Surveyor 逆向结果、NM/网页兼容边界、surveyord 架构，以及先在旧 EG25-G 上复刻再迁移到 RK3506 的阶段计划。
+- [R0 采集记录](docs/R0_CAPTURE.md)：用静态 strace 采集旧 X1 Surveyor 的端口对应、NM 帧格式、手机/面板消息与电台 AT 序列。
 - [Docker 编译环境](docs/BUILD_ENVIRONMENT.md)：镜像构建、启动、SDK 编译入口与验证边界。
 - `Vendor/Linux/Apps/Display/`：已有 LVGL 基线、RM690A0/Linux IO、显示测试入口及 [P4 主界面来源记录](../../App/SOURCE.md)；原业务应用正在迁移。
 - `Vendor/Linux/Apps/Display/tests/`：协议、显示模型、Linux IO/evdev、九页导航与占位状态的主机测试。

@@ -50,6 +50,10 @@ void StartupView::create(lv_obj_t* root) {
     ui.bat_unit = style::label(reading, font_main, 0, 0, LV_SIZE_CONTENT);
     lv_obj_set_style_text_color(ui.bat_unit, style::kMuted, 0);
     lv_label_set_text(ui.bat_unit, "%");
+    // 状态栏电池槽已有充电扫动，待机页槽保持静态，仅用闪电标记充电，避免同屏两处动画。
+    ui.bat_bolt = settings_style::icon(reading, "ui_charge", 0, 0, battery::color(100, true));
+    lv_obj_set_style_margin_left(ui.bat_bolt, 4, 0);
+    lv_obj_set_hidden(ui.bat_bolt, true);
     ui.bat_fill = battery::create_slot(battery, 0, 52, kBarMaxWidth, 6);
 
     auto* firmware_caption = style::label(battery, font_small, 0, 72, 18);
@@ -177,7 +181,8 @@ void StartupView::update(const StartupState& state) {
     const auto color = state.battery_valid ? battery::color(percent, charging) : style::kMuted;
     settings_style::set_text(ui.bat_caption, charging ? "CHG" : "BAT");
     settings_style::set_text_color(ui.bat_caption, charging ? color : style::kMuted);
-    battery::update_fill(ui.bat_fill, percent, charging, state.battery_valid);
+    settings_style::set_visible(ui.bat_bolt, charging);
+    battery::update_fill(ui.bat_fill, percent, charging, state.battery_valid, false);
 
     settings_style::set_text(ui.firmware, state.firmware[0] ? state.firmware.data() : "N/A");
     settings_style::set_text(ui.hardware, state.hardware[0] ? state.hardware.data() : "N/A");

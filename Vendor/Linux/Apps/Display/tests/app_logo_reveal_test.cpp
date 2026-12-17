@@ -180,7 +180,9 @@ loading(lv_obj_t* root, const std::string& directory) {
                 assert(flush_count == before_flushes && invalidation_count == before_invalidations);
             }
             if (!ms) {
-                assert(std::all_of(frame.begin(), frame.end(), [](auto pixel) { return pixel == 0; }));
+                // 首帧即 Logo 底色，与切屏遮罩终态一致。
+                const auto background = lv_color_to_u16(lv_color_hex(oem_logo_parts.layout.background));
+                assert(std::all_of(frame.begin(), frame.end(), [=](auto pixel) { return pixel == background; }));
             }
             if (!directory.empty()) {
                 ppm(directory + "/logo-" + std::to_string(10000 + ms) + ".ppm");
@@ -197,6 +199,7 @@ loading(lv_obj_t* root, const std::string& directory) {
         }
     }
     lv_obj_clean(root);
+    lv_obj_set_style_bg_color(root, lv_color_black(), 0); // 后续用例以黑底为基准。
     advance(20);
     assert(lv_anim_count_running() == baseline_anims && timers() == baseline_timers);
     std::printf("OEM Logo: endpoint exact, lifecycle clean; %u partial invalidations\n", partial_invalidations);

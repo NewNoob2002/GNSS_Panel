@@ -241,6 +241,8 @@ int main(int argc, char** argv) {
             assert(std::strcmp(app.current_page(), "Pages/SystemLoading") == 0);
             const auto* loading_logo = resource_pool::get_image("oemLogoParts");
             assert(loading_logo);
+            const auto logo_background =
+                lv_color_to_u32(lv_color_hex(static_cast<const logo_parts_t*>(loading_logo)->layout.background));
             loading_logo = static_cast<const logo_parts_t*>(loading_logo)->parts[0].image;
             lv_obj_t* loading_root = nullptr;
             for (uint32_t i = 0; i < lv_obj_get_child_count(lv_screen_active()); ++i) {
@@ -259,11 +261,15 @@ int main(int argc, char** argv) {
             assert(!find_image(lv_screen_active(), loading_logo));
             advance(150);
             assert(loading_page->getManager()->isSwitching() && lv_obj_is_hidden(loading_root));
+            // 遮罩直接渐变到 Logo 底色（最上层子对象），不经过黑色。
+            auto* scrim = lv_obj_get_child(lv_screen_active(), -1);
+            assert(lv_color_to_u32(lv_obj_get_style_bg_color(scrim, LV_PART_MAIN)) == logo_background);
             assert(lv_obj_get_style_opa(loading_root, LV_PART_MAIN) == LV_OPA_COVER);
             assert(lv_obj_get_x(loading_root) == 0 && lv_obj_get_y(loading_root) == 0);
             advance(100);
             assert(!loading_page->getManager()->isSwitching());
             assert(!lv_obj_is_hidden(loading_root));
+            assert(lv_color_to_u32(lv_obj_get_style_bg_color(loading_root, LV_PART_MAIN)) == logo_background);
             assert(lv_obj_get_style_opa(loading_root, LV_PART_MAIN) == LV_OPA_COVER);
             assert(lv_obj_get_x(loading_root) == 0 && lv_obj_get_y(loading_root) == 0);
             auto* logo = find_image(lv_screen_active(), loading_logo);
