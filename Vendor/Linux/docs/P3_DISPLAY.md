@@ -27,7 +27,7 @@
 
 ## LVGL benchmark 实屏性能（2026-09-24）
 
-使用 `cmake -S Vendor/Linux -B out/p3/demo-host -DRK3506_LVGL_DEMO=ON` 配置并以 `cmake --build out/p3/demo-host --target lvgl_demo` 构建主机版；板端需用下文的 Buildroot ARM32 工具链构建，再运行 `lvgl_demo /dev/spidev0.0 /dev/gpiochip1 32000000 4096`。demo 使用 8 ms LVGL 刷新周期、两块各占四分之一帧的绘制缓冲，并在屏幕右下角显示实际刷新 FPS 与进程 CPU 占用率。FPS 按 LVGL 完成有像素刷新回调的次数除以经过的单调时钟时间计算；不是屏幕扫描帧率。CPU 占用率基于进程 CPU 时间，显示值随测试场景变化。
+使用 `cmake -S Vendor/Linux -B out/p3/demo-host -DRK3506_LVGL_DEMO=ON` 配置并以 `cmake --build out/p3/demo-host --target lvgl_demo` 构建主机版；板端需用下文的 Buildroot ARM32 工具链构建，再运行 `lvgl_demo /dev/spidev0.0 /dev/gpiochip1 32000000 4096`（P3 时 RST/DC 接 GPIO1；改接 GPIO0 后第二个参数换成板端核实的 GPIO0 chip）。demo 使用 8 ms LVGL 刷新周期、两块各占四分之一帧的绘制缓冲，并在屏幕右下角显示实际刷新 FPS 与进程 CPU 占用率。FPS 按 LVGL 完成有像素刷新回调的次数除以经过的单调时钟时间计算；不是屏幕扫描帧率。CPU 占用率基于进程 CPU 时间，显示值随测试场景变化。
 
 | SPI 请求频率 | 5 秒窗口实测刷新率 | 结果 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@
 ## 代码与协议边界
 
 - `Vendor/Linux/Apps/Display/Panel/rm690a0.c`：初始化、坐标检查、0x2A/0x2B/0x2C、像素分段。参数越界在发送前拒绝；传输失败使屏状态失效，后续写入被拒绝，必须重新初始化。
-- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；GPIO1 的 DC=22、RESET=20 以同一 line handle 申请。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
+- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；GPIO0 的 DC=21（GPIO0_C5）、RESET=20（GPIO0_C4）以同一 line handle 申请（P3 实测时为 GPIO1 的 22/20）。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
 - `Vendor/Linux/Apps/Display/Panel/lv_display.c`：保留原软件旋转、rounder 及两块 9261 像素缓冲。像素已由 LVGL 按线上顺序生成，协议层不再交换字节。不分配全屏影子缓冲。
 - `Vendor/Linux/Apps/Display/Diagnostics/display_test.c`：显示测试图、单调时钟、SIGINT/SIGTERM 退出；不接业务、按键或整机电源。
 - `Vendor/Linux/Apps/Display/tests/`：协议屏模型、逐处故障注入、Linux 系统调用替身。测试使用全屏数组作断言依据，生产驱动没有该数组。
@@ -99,12 +99,12 @@ qemu-arm-static -L "$br_target" out/p3/arm/Apps/Display/tests/linux_display_test
 
 ## 待上板验收
 
-先按 [硬件定型记录](../board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochip1` 的编号推断。SPI 速率由模块规格或有效硬件依据确认，程序不默认采用旧库的 32 MHz。
+先按 [硬件定型记录](../board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochipN` 的编号推断；当前 RST/DC 位于 GPIO0。SPI 速率由模块规格或有效硬件依据确认，程序不默认采用旧库的 32 MHz。
 
 仅在上述条件确认且得到目标板操作授权后运行以下入口；参数为板端核实值：
 
 ```text
-display_test SPI_DEVICE GPIO1_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES]
+display_test SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES]
 ```
 
 此命令会操作 DC/RESET、执行两次硬复位、清屏并持续显示测试图。不会控制电源、背光或复位 Linux。Ctrl-C/TERM 正常结束并释放资源，保留当前画面，不发送额外关屏命令。

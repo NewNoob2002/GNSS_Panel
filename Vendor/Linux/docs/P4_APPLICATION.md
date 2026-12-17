@@ -102,10 +102,10 @@ P4 已有显示与导航验收记录；以下用于新产物回归，不要求�
 回归沿用已目视验证的 SPI mode 3、32 MHz 请求档和经目标系统核实的设备节点，限时运行：
 
 ```text
-timeout -s TERM 90 ./rk3506_app --display-only --page Pages/StarMap /dev/spidev0.0 /dev/gpiochip1 32000000
+timeout -s TERM 90 ./rk3506_app --display-only --page Pages/StarMap /dev/spidev0.0 /dev/gpiochipN 32000000
 ```
 
-这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./rk3506_app /dev/spidev0.0 /dev/gpiochip1 32000000 /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
+`gpiochipN` 为板端按 `gpiodetect` 标签核实的 GPIO0（RST/DC 已于 2026-12-17 改接 GPIO0_C4/C5；P4 验收时为 `/dev/gpiochip1`）。这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./rk3506_app /dev/spidev0.0 /dev/gpiochip1 32000000 /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
 
 P3 benchmark 在此请求档正常显示并完成整轮测试，但其帧率不能代替 P4 页面实测。最新产物仍需核对画面、动画、刷新时长和输入响应；47 MHz 请求档曾无法点亮屏幕，不能作为提速方案。物理 CS/DC/SCLK 波形尚未测量。
 

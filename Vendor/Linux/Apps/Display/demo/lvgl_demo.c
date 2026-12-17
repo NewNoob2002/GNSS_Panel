@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
     unsigned long speed, chunk = 4096;
     if ((argc != 4 && argc != 5) || !number(argv[3], UINT32_MAX, &speed)
         || (argc == 5 && !number(argv[4], 32768, &chunk)) || chunk < 4 || chunk % 2) {
-        fprintf(stderr, "Usage: %s SPI_DEVICE GPIO1_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES=4096]\n", argv[0]);
+        fprintf(stderr, "Usage: %s SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES=4096]\n", argv[0]);
         return EXIT_FAILURE;
     }
     struct sigaction action = {.sa_handler = on_signal};

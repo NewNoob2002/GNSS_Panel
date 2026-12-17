@@ -8,7 +8,27 @@ P1 记录日期：2026-09-18。目标：RK3506J 直接驱动原 HC32 工程使�
 
 8GB 存储在 P2 暂按 eMMC 方案准备；用户确认的是容量，具体介质和板上运行配置仍需通过板端信息核实。本文未把用户描述的工作方式记录成代理实测结果。
 
-## 1. 已确认的接线
+## 0. 当前接线（2026-12-17 RST/DC 改接）
+
+用户按新原理图（OLED Driver 区块）把 RST/DC 从 GPIO1 改到 GPIO0；SPI0 三线不变，仍使用 `/dev/spidev0.0`、硬件 CS0、mode 3。第 1–3 节保留 P1 时的 GPIO1 接线与冲突核查，仅作历史记录。
+
+| 屏标签 | 实际用途 | RK 引脚 | 原理图网络 / 球位 | GPIO bank 内 offset | 配置归属 |
+| --- | --- | --- | --- | --- | --- |
+| SCL | SPI SCLK | GPIO0_C0（RM_IO16） | WRX_SCL / M2 | 16 | SPI0 pinctrl，复用功能 2 |
+| SDA | SPI MOSI / DIN | GPIO0_C1（RM_IO17） | SDI / M3 | 17 | SPI0 pinctrl，复用功能 2 |
+| CS | SPI CS0，低选中 | GPIO0_C3（RM_IO19） | CSX / L2 | 19 | SPI0 硬件 CS0 |
+| RST | 屏复位，低有效 | GPIO0_C4（RM_IO20） | RESX / K2 | 20 | GPIO 输出，由显示应用持有 |
+| DC | 低为命令，高为数据 | GPIO0_C5（RM_IO21） | DCX / K3 | 21 | GPIO 输出，由显示应用持有 |
+
+MISO（GPIO0_C2）与 CSN1（GPIO0_B7）在新原理图上不接。应用以同一 line handle 申请 GPIO0 的 offset 21（DC）与 20（RESET），运行参数的 GPIO chip 改为 GPIO0 对应的 `/dev/gpiochipN`（预计为 `gpiochip0`，须按 `gpiodetect` 的标签核对，不凭编号推断）。
+
+改接后待板端核实（未执行）：
+
+- GPIO0_C4/C5 属于 RMIO 可重映射引脚，运行 DTB 不得把任何 `rm_io20` / `rm_io21` 功能（UART、PWM、I²C 等）映射到这两脚。
+- 两脚的固定复用功能分别为 MCLK 输出 / AUPLL_CLK_IN（C4）与 CPU_AVS（C5）；须确认音频时钟和 CPU AVS 未启用占用。
+- 以 `/sys/kernel/debug/pinctrl/*/pinmux-pins` 与 `gpioinfo` 确认运行时两脚空闲；GPIO0_C4/C5 与 SPI0 同在 GPIO0_C 组，电平域按同组推断与 SPI0 一致，未实测。
+
+## 1. P1 接线记录（已被第 0 节替代）
 
 用户确认：P0_C0--SCL、P0_C1--SDA、P0_C3--CS、P1_C4--RST、P1_C6--DC。
 
@@ -70,7 +90,7 @@ SPI0 的 DTS 地址为 /spi@ff120000，reg=0 子节点对应首选 spidev0.0；�
 | 驱动路径 | 应用 RM690A0 协议 → spidev/GPIO → 内核 SPI0 | P3 已实现并运行 |
 | SPI 参数 | Mode 3、8 bit、MSB first，实屏测试 500 kHz | mode 3 已点亮；最高速率和物理波形未测 |
 | CS | 硬件 CS0；跨 ioctl 保持完整窗口/像素事务，要求 SPI0 总线独占 | P3 测试图可显示；CS 连续性波形尚未测量 |
-| RST / DC | GPIO1 offset 20 / 22，物理电平按旧驱动；应用显式设置初值并持有 line | P3 已申请，退出后释放 |
+| RST / DC | 当前 GPIO0 offset 20 / 21（P3 时为 GPIO1 offset 20 / 22），物理电平按旧驱动；应用显式设置初值并持有 line | P3 以 GPIO1 申请并在退出后释放；GPIO0 改接未上板 |
 | 初始化 | 用户确认的 11 条 RM690A0 表；255 表示 500 ms；两次硬复位及 0x36/0x00 | P3 已下发并点亮 |
 | 方向/颜色 | 控制器 126×294，LVGL 软件旋转 90°，294×126 UI，RGB565 | P3 软件模型与实屏方向/颜色已核对；部分边缘遮挡 |
 | 绘制缓冲 | 旧双缓冲，每块 18522 字节 | 已实现 |

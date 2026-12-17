@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
         if ((argc != first + 3 && argc != first + 4) || !number(argv[first + 2], UINT32_MAX, speed)
             || (argc == first + 4 && !number(argv[first + 3], 32768, chunk))) {
             std::fprintf(stderr,
-                         "Usage: %s [--display-only [--page Pages/NAME]] SPI_DEVICE GPIO1_CHIP VERIFIED_SPEED_HZ "
+                         "Usage: %s [--display-only [--page Pages/NAME]] SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ "
                          "[EVEN_CHUNK_BYTES]\n",
                          argv[0]);
             return EXIT_FAILURE;
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
         if (argc < first + 3 || argc > first + 5 || !number(argv[first + 2], UINT32_MAX, speed)
             || (argc == first + 5 && !number(argv[first + 4], 32768, chunk))) {
             std::fprintf(stderr,
-                         "Usage: %s SPI_DEVICE GPIO1_CHIP VERIFIED_SPEED_HZ [EVDEV_DEVICE [EVEN_CHUNK_BYTES]]\n",
+                         "Usage: %s SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVDEV_DEVICE [EVEN_CHUNK_BYTES]]\n",
                          argv[0]);
             return EXIT_FAILURE;
         }

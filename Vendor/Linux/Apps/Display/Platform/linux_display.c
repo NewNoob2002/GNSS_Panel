@@ -101,7 +101,7 @@ int linux_display_open(struct linux_display* io, struct Rm690a0* screen, const c
     int chip = open(gpiochip, O_RDONLY | O_CLOEXEC);
     if (chip < 0)
         goto fail;
-    struct gpiohandle_request request = {.lineoffsets = {22, 20},
+    struct gpiohandle_request request = {.lineoffsets = {21, 20},
                                          .flags = GPIOHANDLE_REQUEST_OUTPUT,
                                          .default_values = {1, 1},
                                          .consumer_label = "rm690a0",
