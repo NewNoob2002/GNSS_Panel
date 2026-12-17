@@ -29,7 +29,7 @@ LVGL 8.4.0 升级可以后续独立验证，不与硬件迁移同时强制进行
 
 ## 3. 硬件映射与边界
 
-RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk3506-pinctrl.dtsi；旧接线依据 HC32 mcu_config.h。SCLK、MOSI、CS、D/C、RESET 已按用户实际接线确认；JP1 编号适用于该 ATK 底板。板端 pinmux 显示 SPI0 SCLK/MOSI/CS0 已复用，GPIO1_C4/C6 可由显示程序申请；屏端实际波形尚未测量。
+RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk3506-pinctrl.dtsi；旧接线依据 HC32 mcu_config.h。SCLK、MOSI、CS、D/C、RESET 已按用户实际接线确认；JP1 编号适用于该 ATK 底板。板端 pinmux 显示 SPI0 SCLK/MOSI/CS0 已复用，GPIO1_C4/C6 可由显示程序申请；屏端实际波形尚未测量。2026-12-17 起 RST/DC 改接 GPIO0_C4/C5（SPI0 三线不变），改接后的 pinmux/RMIO 占用尚未上板核实，见 [硬件定型记录](../board/rk3506j/HARDWARE.md) 第 0 节。
 
 | 屏信号 | 旧 HC32 | RK 接口与状态 |
 | --- | --- | --- |
@@ -37,12 +37,12 @@ RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk350
 | MOSI | PB13 | JP1-13 / SPI0_MOSI / GPIO0_C1 |
 | CS | PB14 | JP1-14 / SPI0_CSN0 / GPIO0_C3 |
 | 备用 CS | — | JP1-16 / SPI0_CSN1 / GPIO0_B7，不接屏 |
-| D/C | PB1 | **JP1-10 / GPIO1_C6，bank 内 offset 22，用户确认** |
-| RESET | PB2 | **JP1-12 / GPIO1_C4，bank 内 offset 20，用户确认** |
+| D/C | PB1 | **GPIO0_C5（RM_IO21），bank 内 offset 21，用户按新原理图确认**；原为 JP1-10 / GPIO1_C6 / offset 22 |
+| RESET | PB2 | **GPIO0_C4（RM_IO20），bank 内 offset 20，用户按新原理图确认**；原为 JP1-12 / GPIO1_C4 |
 | MISO | 旧屏对象未配置 | JP1-15 / GPIO0_C2 可用性按模块需求确认 |
 | 屏供电 | 现有屏配套电路 | 用户确认由 SGM3849 给 AMOLED 供电，不新增供电/BL/PWM 控制；输出轨未实测 |
 
-JP1 所画连接器编号 1–30，虽然区块标题为 40PIN；实际接线按编号和实板方向确认。屏端 SCL/SDA 标签分别对应 SPI SCLK/MOSI。旧 PBxx 编号不能直接转成 RK GPIO offset。已编译核查的三个 MIPI 基线中未发现启用节点占用 GPIO1_C4/C6；RGB888 明确占用二者，与当前接线冲突。USB regulator 控制 GPIO 未启用、音频功放控制 GPIO 已由板级删除，不需为屏控制线关闭整个 USB/音频设备。如后续改为 GPIO 控制 CS，不能与内核硬件 CS 同时驱动该引脚。
+JP1 所画连接器编号 1–30，虽然区块标题为 40PIN；实际接线按编号和实板方向确认。屏端 SCL/SDA 标签分别对应 SPI SCLK/MOSI。旧 PBxx 编号不能直接转成 RK GPIO offset。（以下为原 GPIO1 接线的核查结论）已编译核查的三个 MIPI 基线中未发现启用节点占用 GPIO1_C4/C6；RGB888 明确占用二者，与当前接线冲突。USB regulator 控制 GPIO 未启用、音频功放控制 GPIO 已由板级删除，不需为屏控制线关闭整个 USB/音频设备。如后续改为 GPIO 控制 CS，不能与内核硬件 CS 同时驱动该引脚。
 
 已知：RM690A0 初始化、294×126 UI、RGB565、mode 3/8bit/MSB-first、用户实际接线、512MB+8GB 测试板及现有供电方式。500 kHz 实屏测试图已显示；当前采用非 RGB 基线，MIPI 实屏不纳入本轮验收。最大速率和物理波形仍待测；测试板按键原接 P1_B3，但与运行中 UART2 TX/sysfs 冲突；P4 已改用测试板 `adc-keys` 的 evdev 四键，已确认该板对应 `/dev/input/event0`。旧 GPIO1_B4 改接方案不再使用；量产按键设计和整机电源延期。旧库 32 MHz 常量不是旧板实测速率，也不能替代屏规格。
 

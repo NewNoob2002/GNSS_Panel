@@ -67,7 +67,7 @@ int __wrap_ioctl(int fd, unsigned long operation, ...) {
             break;
         case GPIO_GET_LINEHANDLE_IOCTL: {
             struct gpiohandle_request* r = data;
-            assert(fd == 101 && r->lineoffsets[0] == 22 && r->lineoffsets[1] == 20);
+            assert(fd == 101 && r->lineoffsets[0] == 21 && r->lineoffsets[1] == 20);
             assert(r->lines == 2 && r->flags == GPIOHANDLE_REQUEST_OUTPUT);
             assert(r->default_values[0] == 1 && r->default_values[1] == 1);
             r->fd = 102;
