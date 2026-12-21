@@ -25,6 +25,8 @@ GetBrandName() {
     return "RGK";
 #elif defined(MIDDLE_LOGO_USE)
     return "X";
+#elif defined(ORBITS_WHITE_LOGO_USE) || defined(ORBITS_BLACK_LOGO_USE)
+    return "ORBITS";
 #else
     return "SINGULARXYZ";
 #endif

@@ -79,6 +79,8 @@ HardwareCheckView::Create(lv_obj_t* root) {
     lv_img_set_src(img_logo, ResourcePool::GetImage("RGKLogo"));
 #elif defined(MIDDLE_LOGO_USE)
     lv_img_set_src(img_logo, ResourcePool::GetImage("MiddleLogo"));
+#elif defined(ORBITS_WHITE_LOGO_USE) || defined(ORBITS_BLACK_LOGO_USE)
+    lv_img_set_src(img_logo, ResourcePool::GetImage("OrbitsLogo"));
 #else
     lv_img_set_src(img_logo, ResourcePool::GetImage("startupLogo"));
 #endif // RGK_LOGO_USE

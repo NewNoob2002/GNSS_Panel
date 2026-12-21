@@ -66,6 +66,8 @@ Resource_Init() {
     IMPORT_IMG(RGKLogo);
 #elif defined(MIDDLE_LOGO_USE)
     IMPORT_IMG(MiddleLogo);
+#elif defined(ORBITS_WHITE_LOGO_USE) || defined(ORBITS_BLACK_LOGO_USE)
+    IMPORT_IMG(OrbitsLogo);
 #else
     IMPORT_IMG(startupLogo);
 #endif // RGK_LOGO_USE

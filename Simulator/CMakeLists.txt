@@ -92,7 +92,9 @@ target_compile_definitions(main PRIVATE
     LV_INCLUDE_SIMPLE
     LVGL_SIMULATOR
     #RGK_LOGO_USE
-    MIDDLE_LOGO_USE
+    #MIDDLE_LOGO_USE
+    ORBITS_WHITE_LOGO_USE
+    #ORBITS_BLACK_LOGO_USE
 )
 target_include_directories(main PRIVATE
     ${SDL2_INCLUDE_DIRS}

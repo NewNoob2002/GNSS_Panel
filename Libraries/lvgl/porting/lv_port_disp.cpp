@@ -19,11 +19,20 @@ static lv_disp_draw_buf_t draw_buf_dsc_2;
 static lv_color_t buf_2_1[SCREEN_BUFFER_SIZE / 4] __attribute__((aligned(4))); /*A buffer for 10 rows*/
 static lv_color_t buf_2_2[SCREEN_BUFFER_SIZE / 4] __attribute__((aligned(4))); /*An other buffer for 10 rows*/
 
+static void
+wait_spi_idle(void) {
+    uint32_t guard = 100000U;
+    while (((SPI_CLASS_3_SPI->SR & SPI_FLAG_IDLE) != 0U) && (--guard != 0U)) {}
+}
+
 void
 spi_dma_trans(void* buf, uint16_t len) {
+    wait_spi_idle();
     if (SPI_CLASS_3_SPI->CR1 & SPI_CR1_SPE) {
         SPI_Cmd(SPI_CLASS_3_SPI, DISABLE);
     }
+    DMA_ChCmd(DMA_UNIT, DMA_TX_CH, DISABLE);
+    DMA_ClearTransCompleteStatus(DMA_UNIT, DMA_FLAG_TC_CH0);
     DMA_SetSrcAddr(DMA_UNIT, DMA_TX_CH, (uint32_t)buf);
     DMA_SetTransCount(DMA_UNIT, DMA_TX_CH, len);
 
@@ -49,8 +58,12 @@ disp_flush(lv_disp_drv_t* disp_drv, const lv_area_t* area, lv_color_t* color_p) 
     const lv_coord_t h = (area->y2 - area->y1 + 1);
     const uint32_t len = w * h;
 
-    screen.setAddrWindow(area->x1, area->y1, w, h);
+    wait_spi_idle();
+    DMA_ChCmd(DMA_UNIT, DMA_TX_CH, DISABLE);
+
     digitalWrite(CONFIG_SCREEN_CS_PIN, LOW);
+    screen.setAddrWindow(area->x1, area->y1, w, h);
+    wait_spi_idle();
     digitalWrite(CONFIG_SCREEN_DC_PIN, HIGH);
     spi_dma_trans((uint16_t*)color_p, len * 2);
 }
@@ -58,6 +71,7 @@ disp_flush(lv_disp_drv_t* disp_drv, const lv_area_t* area, lv_color_t* color_p) 
 static void
 DMA_TransCompleteCallback(void) {
     DMA_ClearTransCompleteStatus(DMA_UNIT, DMA_FLAG_TC_CH0);
+    DMA_ChCmd(DMA_UNIT, DMA_TX_CH, DISABLE);
 
     lv_disp_flush_ready(disp_drv_p);
 }

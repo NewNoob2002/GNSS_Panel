@@ -134,6 +134,8 @@ target_compile_definitions(hc32_project_options INTERFACE
     LV_CONF_INCLUDE_SIMPLE
     $<$<CONFIG:Debug>:__CORE_DEBUG>
     # MIDDLE_LOGO_USE
+    ORBITS_WHITE_LOGO_USE
+    # ORBITS_BLACK_LOGO_USE
 )
 target_compile_options(hc32_project_options INTERFACE
     ${CPU_FLAGS}

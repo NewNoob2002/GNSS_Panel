@@ -18,6 +18,7 @@ void
 HardwareCheck::onViewLoad() {
     Model.Init();
     View.Create(_root);
+    lv_obj_set_style_opa(_root, LV_OPA_TRANSP, 0);
     lv_obj_fade_in(_root, 300, 0);
     timer = lv_timer_create(onTimer, 2000, this);
     lv_timer_resume(timer);
