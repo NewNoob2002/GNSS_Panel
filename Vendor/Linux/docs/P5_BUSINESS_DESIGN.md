@@ -81,7 +81,7 @@ NTRIP    ntrip.c ntripclient.c ntripserver.c ntripcaster.c
                    ConnMan（Wi-Fi STA/AP） BlueZ（RFCOMM/SPP） EC20 拨号（quectel-CM 或 ModemManager）
                                    ▲  D-Bus / 命令
 ┌────────────┐ Unix socket ┌───────┴────────────────────────────┐ UART  ┌──────────┐
-│ rk3506_app │◄───────────►│ surveyord（核心守护进程，C++17）    │◄─────►│ GNSS 板卡 │
+│ display_app │◄───────────►│ surveyord（核心守护进程，C++17）    │◄─────►│ GNSS 板卡 │
 └────────────┘ 状态/命令    │  receiver  板卡驱动 UM98X / K8xx   │       └──────────┘
 ┌────────────┐ HTTP/JSON   │  router    数据源 → 数据汇路由      │◄─────► 电台
 │ 网页前端    │◄───────────►│  ntrip     客户端/服务端/caster    │

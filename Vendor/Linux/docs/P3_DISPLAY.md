@@ -48,7 +48,7 @@
 ## 代码与协议边界
 
 - `Vendor/Linux/Apps/Display/Panel/rm690a0.c`：初始化、坐标检查、0x2A/0x2B/0x2C、像素分段。参数越界在发送前拒绝；传输失败使屏状态失效，后续写入被拒绝，必须重新初始化。
-- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；GPIO0 的 DC=21（GPIO0_C5）、RESET=20（GPIO0_C4）以同一 line handle 申请（P3 实测时为 GPIO1 的 22/20）。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
+- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；DC/RESET 各自以独立 line handle 申请，默认 GPIO0 的 DC=21（GPIO0_C5）、RESET=20（GPIO0_C4）（P3 实测时为 GPIO1 的 22/20）；`--dc`/`--rst` 可覆盖，格式为 `GPIO0_C5`、`/dev/gpiochip0:21` 或 `0:21`，两脚可位于不同 GPIO chip。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
 - `Vendor/Linux/Apps/Display/Panel/lv_display.c`：保留原软件旋转、rounder 及两块 9261 像素缓冲。像素已由 LVGL 按线上顺序生成，协议层不再交换字节。不分配全屏影子缓冲。
 - `Vendor/Linux/Apps/Display/Diagnostics/display_test.c`：显示测试图、单调时钟、SIGINT/SIGTERM 退出；不接业务、按键或整机电源。
 - `Vendor/Linux/Apps/Display/tests/`：协议屏模型、逐处故障注入、Linux 系统调用替身。测试使用全屏数组作断言依据，生产驱动没有该数组。

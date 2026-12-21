@@ -36,9 +36,9 @@ RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk350
 | SCLK | PB15 | JP1-17 / SPI0_CLK / GPIO0_C0 |
 | MOSI | PB13 | JP1-13 / SPI0_MOSI / GPIO0_C1 |
 | CS | PB14 | JP1-14 / SPI0_CSN0 / GPIO0_C3 |
-| 备用 CS | — | JP1-16 / SPI0_CSN1 / GPIO0_B7，不接屏 |
-| D/C | PB1 | **GPIO0_C5（RM_IO21），bank 内 offset 21，用户按新原理图确认**；原为 JP1-10 / GPIO1_C6 / offset 22 |
-| RESET | PB2 | **GPIO0_C4（RM_IO20），bank 内 offset 20，用户按新原理图确认**；原为 JP1-12 / GPIO1_C4 |
+| SWIRE | — | 打样板 GPIO0_B7 接屏 SWIRE，由屏驱动、主机保持输入；ATK 测试板为 JP1-16 / SPI0_CSN1，不接屏 |
+| D/C | PB1 | **GPIO0_C5（RM_IO21），bank 内 offset 21，用户按新原理图确认**；原为 JP1-10 / GPIO1_C6 / offset 22。打样板前板接反，实际为 GPIO0_C4，见 HARDWARE.md 0.1 节 |
+| RESET | PB2 | **GPIO0_C4（RM_IO20），bank 内 offset 20，用户按新原理图确认**；原为 JP1-12 / GPIO1_C4。打样板前板接反，实际为 GPIO0_C5 |
 | MISO | 旧屏对象未配置 | JP1-15 / GPIO0_C2 可用性按模块需求确认 |
 | 屏供电 | 现有屏配套电路 | 用户确认由 SGM3849 给 AMOLED 供电，不新增供电/BL/PWM 控制；输出轨未实测 |
 
@@ -101,7 +101,7 @@ flowchart TD
 │       ├── CMakeLists.txt       公共设置与两个应用开关
 │       ├── Apps/
 │       │   ├── Display/         RK3506 屏幕应用（共享 App 与 LVGL）
-│       │   │   ├── main.cpp     rk3506_app 入口
+│       │   │   ├── main.cpp     display_app 入口
 │       │   │   ├── Panel/       RM690A0 协议与 LVGL 显示 port
 │       │   │   ├── Platform/    Linux SPI/GPIO/evdev 适配
 │       │   │   ├── Backends/Demo/ 显示侧演示数据源
@@ -147,13 +147,13 @@ flowchart TD
 | 生命周期 | 启动无设备、SPI 失败、正常退出/重启及资源释放；整机保存/断电/复位职责在量产阶段验收 |
 | 构建 | ARM32 ABI、动态加载器、目标库、单一 LVGL 版本、配置与资源一致性 |
 
-候选稳定性指标：8 小时无崩溃/持续内存增长，10 次启动显示正常。真实状态更新目标 10 Hz、延迟目标 ≤100 ms；当前 `rk3506_app` 的占位状态周期为 200 ms（5 Hz），不代表已满足真实业务目标。页面动画帧率另行实测并与原体验对照。均为待验证目标，需根据合法 SPI 速率与业务更新周期确认。
+候选稳定性指标：8 小时无崩溃/持续内存增长，10 次启动显示正常。真实状态更新目标 10 Hz、延迟目标 ≤100 ms；当前 `display_app` 的占位状态周期为 200 ms（5 Hz），不代表已满足真实业务目标。页面动画帧率另行实测并与原体验对照。均为待验证目标，需根据合法 SPI 速率与业务更新周期确认。
 
 主要风险：类名误导选错初始化、255 延时误译、双重旋转/交换、spidev 消息超限、CS 状态依赖、旧 32 MHz 常量误当实测，以及把测试数据或明确延期的功能报告为已完成。电源硬件承接在量产阶段重新定型。逐层验证，不直接改 LVGL 内核猜测花屏原因。
 
 ## 9. 当前结果与下一步
 
-已完成：P3 点亮与 benchmark、P4 九页 View/状态栏/PageManager/evdev 接入及已记录的测试板验收。当前 `rk3506_app` 仍由 `DemoStatus` 提供占位状态，工作模式、录制和 Wi-Fi 业务按钮保持禁用；开机、加载、保存配置只是页面演示，不执行真实检查、持久化或断电。`7b49532` 的主机默认测试 7/7、benchmark 测试 1/1 通过，SDL 预览构建通过；既有 ARM/板端记录不等于最新提交已经上板验证。
+已完成：P3 点亮与 benchmark、P4 九页 View/状态栏/PageManager/evdev 接入及已记录的测试板验收。当前 `display_app` 仍由 `DemoStatus` 提供占位状态，工作模式、录制和 Wi-Fi 业务按钮保持禁用；开机、加载、保存配置只是页面演示，不执行真实检查、持久化或断电。`7b49532` 的主机默认测试 7/7、benchmark 测试 1/1 通过，SDL 预览构建通过；既有 ARM/板端记录不等于最新提交已经上板验证。
 
 下一步按依赖推进：
 

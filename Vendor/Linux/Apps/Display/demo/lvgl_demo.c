@@ -47,12 +47,77 @@ static int benchmark_summary(void) {
     return 0;
 }
 
+static void usage(const char* prog) {
+    fprintf(stderr,
+            "Usage: %s [--dc PIN] [--rst PIN] SPI_DEVICE [GPIO_CHIP] VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES=4096]\n"
+            "  PIN format: GPIO0_C5 | /dev/gpiochip0:21 | 0:21 (default: GPIO_CHIP with DC=21, RST=20)\n",
+            prog);
+}
+
 int main(int argc, char** argv) {
-    unsigned long speed, chunk = 4096;
-    if ((argc != 4 && argc != 5) || !number(argv[3], UINT32_MAX, &speed)
-        || (argc == 5 && !number(argv[4], 32768, &chunk)) || chunk < 4 || chunk % 2) {
-        fprintf(stderr, "Usage: %s SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES=4096]\n", argv[0]);
+    struct linux_gpio_pin dc_pin = {0}, reset_pin = {0};
+    int has_dc = 0, has_rst = 0;
+    const char* pos[4];
+    int npos = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--dc") == 0) {
+            if (++i >= argc || linux_display_parse_pin(argv[i], &dc_pin) < 0) {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            has_dc = 1;
+        } else if (strcmp(argv[i], "--rst") == 0) {
+            if (++i >= argc || linux_display_parse_pin(argv[i], &reset_pin) < 0) {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            has_rst = 1;
+        } else if (argv[i][0] == '-' || npos >= 4) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        } else {
+            pos[npos++] = argv[i];
+        }
+    }
+    const char* spi = NULL;
+    const char* gpiochip = NULL;
+    unsigned long speed = 0, chunk = 4096;
+    if (has_dc && has_rst && (npos == 2 || npos == 3) && number(pos[1], UINT32_MAX, &speed)) {
+        spi = pos[0];
+        if (npos == 3 && !number(pos[2], 32768, &chunk)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    } else if ((npos == 3 || npos == 4) && number(pos[2], UINT32_MAX, &speed)) {
+        spi = pos[0];
+        gpiochip = pos[1];
+        if (npos == 4 && !number(pos[3], 32768, &chunk)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    } else {
+        usage(argv[0]);
         return EXIT_FAILURE;
+    }
+    if (chunk < 4 || chunk % 2) {
+        usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    if (!has_dc) {
+        if (!gpiochip || strlen(gpiochip) >= sizeof(dc_pin.chip)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        snprintf(dc_pin.chip, sizeof(dc_pin.chip), "%s", gpiochip);
+        dc_pin.offset = LINUX_DISPLAY_DEFAULT_DC_OFFSET;
+    }
+    if (!has_rst) {
+        if (!gpiochip || strlen(gpiochip) >= sizeof(reset_pin.chip)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        snprintf(reset_pin.chip, sizeof(reset_pin.chip), "%s", gpiochip);
+        reset_pin.offset = LINUX_DISPLAY_DEFAULT_RESET_OFFSET;
     }
     struct sigaction action = {.sa_handler = on_signal};
     sigemptyset(&action.sa_mask);
@@ -62,7 +127,7 @@ int main(int argc, char** argv) {
     }
     struct linux_display io;
     struct Rm690a0 screen;
-    if (linux_display_open(&io, &screen, argv[1], argv[2], (uint32_t)speed, chunk) < 0) {
+    if (linux_display_open_pins(&io, &screen, spi, &dc_pin, &reset_pin, (uint32_t)speed, chunk) < 0) {
         perror("display open");
         return EXIT_FAILURE;
     }
