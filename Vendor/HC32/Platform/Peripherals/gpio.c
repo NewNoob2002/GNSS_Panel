@@ -26,7 +26,11 @@ gpio_set_mode(gpio_pin_t pin, gpio_mode_t mode, uint8_t initial_level) {
             config.u16PinOutputType = PIN_OUT_TYPE_NMOS;
             break;
         case GPIO_OUTPUT_AF_PP:
-        case GPIO_OUTPUT_AF_OD: config.u16PinDrv = PIN_HIGH_DRV; break;
+        case GPIO_OUTPUT_AF_OD:
+            // AF 输出（当前仅 SpiMaster 的 SCK/MOSI）保持低驱动：X1Pro 实板上 SPI 脚与
+            // 高驱动的 CS/DC/RST 同时为强边沿时 RM690A0 黑屏，SPI 脚改低驱动后 DIV2 显示正常。
+            config.u16PinDrv = PIN_LOW_DRV;
+            break;
         default: CORE_ASSERT_FAIL("gpio_set_mode: invalid pin mode"); return;
     }
     config.u16PinState = initial_level;

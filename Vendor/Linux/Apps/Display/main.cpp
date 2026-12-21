@@ -39,36 +39,108 @@ static std::uint64_t milliseconds() {
     return std::uint64_t(now.tv_sec) * 1000 + std::uint64_t(now.tv_nsec) / 1000000;
 }
 
+static void usage(const char* prog) {
+    std::fprintf(
+        stderr,
+        "Usage: %s [--display-only [--page Pages/NAME]] [--dc PIN] [--rst PIN] SPI_DEVICE [GPIO_CHIP] "
+        "VERIFIED_SPEED_HZ [EVDEV_DEVICE] [EVEN_CHUNK_BYTES]\n"
+        "  PIN format: GPIO0_C5 | /dev/gpiochip0:21 | 0:21 (default: GPIO_CHIP with DC=21, RST=20)\n",
+        prog);
+}
+
 int main(int argc, char** argv) {
     host_log_init();
-    const bool display_only = argc > 1 && std::strcmp(argv[1], "--display-only") == 0;
-    const char* page = display_only && argc > 3 && std::strcmp(argv[2], "--page") == 0 ? argv[3] : nullptr;
-    const int first = page ? 4 : display_only ? 2 : 1;
+    bool display_only = false;
+    const char* page = nullptr;
+    linux_gpio_pin dc_pin{}, reset_pin{};
+    bool has_dc = false, has_rst = false;
+    const char* pos[5]{};
+    int npos = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--display-only") == 0) {
+            display_only = true;
+        } else if (std::strcmp(argv[i], "--page") == 0) {
+            if (++i >= argc) {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            page = argv[i];
+        } else if (std::strcmp(argv[i], "--dc") == 0) {
+            if (++i >= argc || linux_display_parse_pin(argv[i], &dc_pin) < 0) {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            has_dc = true;
+        } else if (std::strcmp(argv[i], "--rst") == 0) {
+            if (++i >= argc || linux_display_parse_pin(argv[i], &reset_pin) < 0) {
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            has_rst = true;
+        } else if (argv[i][0] == '-' || npos >= 5) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        } else {
+            pos[npos++] = argv[i];
+        }
+    }
+    if (page && !display_only) {
+        usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    const char* spi = nullptr;
+    const char* gpiochip = nullptr;
     const char* event_device = "/dev/input/event0";
-    unsigned long speed, chunk = 4096;
+    unsigned long speed = 0, chunk = 4096;
+    int speed_idx = -1;
+    if (has_dc && has_rst && npos >= 2 && number(pos[1], UINT32_MAX, speed)) {
+        spi = pos[0];
+        speed_idx = 1;
+    } else if (npos >= 3 && number(pos[2], UINT32_MAX, speed)) {
+        spi = pos[0];
+        gpiochip = pos[1];
+        speed_idx = 2;
+    } else {
+        usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    int extra = npos - (speed_idx + 1);
     if (display_only) {
-        if ((argc != first + 3 && argc != first + 4) || !number(argv[first + 2], UINT32_MAX, speed)
-            || (argc == first + 4 && !number(argv[first + 3], 32768, chunk))) {
-            std::fprintf(stderr,
-                         "Usage: %s [--display-only [--page Pages/NAME]] SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ "
-                         "[EVEN_CHUNK_BYTES]\n",
-                         argv[0]);
+        if (extra > 1 || (extra == 1 && !number(pos[speed_idx + 1], 32768, chunk))) {
+            usage(argv[0]);
             return EXIT_FAILURE;
         }
     } else {
-        if (argc < first + 3 || argc > first + 5 || !number(argv[first + 2], UINT32_MAX, speed)
-            || (argc == first + 5 && !number(argv[first + 4], 32768, chunk))) {
-            std::fprintf(stderr,
-                         "Usage: %s SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVDEV_DEVICE [EVEN_CHUNK_BYTES]]\n",
-                         argv[0]);
+        if (extra > 2) {
+            usage(argv[0]);
             return EXIT_FAILURE;
         }
-        if (argc >= first + 4)
-            event_device = argv[first + 3];
+        if (extra >= 1)
+            event_device = pos[speed_idx + 1];
+        if (extra == 2 && !number(pos[speed_idx + 2], 32768, chunk)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
     }
     if (chunk < 4 || chunk % 2) {
         APP_LOG_E("Linux", "EVEN_CHUNK_BYTES must be an even value from 4 to 32768");
         return EXIT_FAILURE;
+    }
+    if (!has_dc) {
+        if (!gpiochip || std::strlen(gpiochip) >= sizeof(dc_pin.chip)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        std::snprintf(dc_pin.chip, sizeof(dc_pin.chip), "%s", gpiochip);
+        dc_pin.offset = LINUX_DISPLAY_DEFAULT_DC_OFFSET;
+    }
+    if (!has_rst) {
+        if (!gpiochip || std::strlen(gpiochip) >= sizeof(reset_pin.chip)) {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        std::snprintf(reset_pin.chip, sizeof(reset_pin.chip), "%s", gpiochip);
+        reset_pin.offset = LINUX_DISPLAY_DEFAULT_RESET_OFFSET;
     }
     struct sigaction action{};
     action.sa_handler = on_signal;
@@ -85,12 +157,14 @@ int main(int argc, char** argv) {
     }
     linux_display io;
     Rm690a0 screen;
-    if (linux_display_open(&io, &screen, argv[first], argv[first + 1], speed, chunk) < 0) {
+    if (linux_display_open_pins(&io, &screen, spi, &dc_pin, &reset_pin, speed, chunk) < 0) {
         APP_LOG_E("Linux", "display open: %s", std::strerror(errno));
         if (button_fd >= 0)
             close(button_fd);
         return EXIT_FAILURE;
     }
+    APP_LOG_I("Linux", "display io opened: spi=%s dc=%s:%u rst=%s:%u speed=%lu chunk=%lu", spi, dc_pin.chip,
+              dc_pin.offset, reset_pin.chip, reset_pin.offset, speed, chunk);
     int result = EXIT_FAILURE;
     if (rm_init(&screen) < 0) {
         APP_LOG_E("Linux", "RM690A0 init: %s", std::strerror(errno));

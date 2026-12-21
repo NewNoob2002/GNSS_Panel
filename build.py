@@ -49,7 +49,7 @@ MENU_OPTIONS = {"c": ("--clean", "先清理"), "t": ("--test", "运行测试"),
                 "f": ("--fail-fast", "失败即停"), "v": ("--verbose", "完整输出")}
 HOST_ARTIFACTS = (
     "bin/main",
-    "Vendor/Linux/Apps/Display/rk3506_app",
+    "Vendor/Linux/Apps/Display/display_app",
     "Vendor/Linux/Apps/Survey/survey_app",
 )
 

@@ -2,6 +2,8 @@
 
 2026-09-24 完成 P4 离线切片；2026-09-28 在 RK3506J 测试板完成按键、修正版九页运行及 Debug 监视器复核，P4 显示与测试板导航验收按既有记录关闭。本文历史用法核对至源码 `7b49532`；后续两键更新见下节。源代码来源及改动边界见 [SOURCE.md](../../../App/SOURCE.md)。
 
+应用可执行文件已于 2026-12-21 由 `rk3506_app` 改名为 `display_app`；下文验收记录保留当时的产物名。
+
 ## 开发分支提交前复审
 
 复审基线为 `a063f10`，相对 `master` 的 5 个提交重点核对页面生命周期、状态发布、两键输入、初始化报告、模拟电源流程和构建入口；未发现阻断问题。工作区另有 11 个文件将显示驱动类型统一为 `Rm690a0` / `RmIo`，声明、定义、C/C++ 调用点及测试已同步，不改变运行行为。
@@ -22,7 +24,7 @@ GitHub Actions 的 [Host tests](../.github/workflows/host-tests.yml) 保留默�
 
 ## 当前两键测试板操作
 
-`rk3506_app` 与 `button_probe` 统一映射 V− 为 Function、V+ 为 Power；MENU/ESC 和重复事件忽略。evdev 按下/松开传给 `App::on_key()`，主循环用单调毫秒调用 `poll_keys()`：
+`display_app` 与 `button_probe` 统一映射 V− 为 Function、V+ 为 Power；MENU/ESC 和重复事件忽略。evdev 按下/松开传给 `App::on_key()`，主循环用单调毫秒调用 `poll_keys()`：
 
 | 按钮动作 | 操作 |
 | --- | --- |
@@ -58,10 +60,10 @@ SystemLoading 按 **Logo 800ms → 五节点各 600ms → 100% 200ms → 完成�
 
 ## 已接入
 
-- 原 `PageManager` 的页面栈、生命周期和切换逻辑，原 `DialplateView`、资源、状态栏布局及数字组件。状态栏由 `StatusBarState` 更新，无有效值时隐藏卫星数、时间和电量；当前 `rk3506_app` 每 200 ms 用 `DemoStatus` 更新合成数值和 Wi-Fi/录制图标，定位文案保留 `DEMO`。这些变化不是硬件或业务数据；SDL 预览也接入此生产者，并提供可选随机状态模式（见下文）。
+- 原 `PageManager` 的页面栈、生命周期和切换逻辑，原 `DialplateView`、资源、状态栏布局及数字组件。状态栏由 `StatusBarState` 更新，无有效值时隐藏卫星数、时间和电量；当前 `display_app` 每 200 ms 用 `DemoStatus` 更新合成数值和 Wi-Fi/录制图标，定位文案保留 `DEMO`。这些变化不是硬件或业务数据；SDL 预览也接入此生产者，并提供可选随机状态模式（见下文）。
 - 九个页面的 View 布局已迁入：主界面、工作设置、记录配置、系统信息、关机、星图、启动、系统加载（原 `HardwareCheck`）、保存配置。中间页现名 `Pages/SystemLoading`：没有真实硬件检查结果时不称“硬件检查”。主界面五个按钮沿用旧页面名路由；无按键时可静态选页。未知数值显示为 `N/A` 或 `-`；业务动作尚未接入。
 - 测试板原外接按键位于 P1_B3，曾与 UART2 TX/sysfs 冲突；当前输入代码从 Linux evdev 读取 `KEY_VOLUMEUP` / `KEY_VOLUMEDOWN` / `KEY_MENU` / `KEY_ESC`：V+/V-/ESC 只处理按下，分别移到下一焦点、上一焦点、返回；MENU 处理按下和松开，在普通页面确认，在 Startup/Shutdown 支持约 2 秒长按演示。重复事件忽略。此测试板已确认 `adc-keys` 对应 `/dev/input/event0`；旧 GPIO1_B4 方案不再是应用输入入口。
-- `rk3506_app` 复用 P3 的 SPI mode 3 屏驱动和 LVGL display port。`--display-only --page Pages/NAME` 跳过按键设备并选择单页；省略 `--page` 从 Startup 待机页开始。SIGINT/SIGTERM 退出，释放 evdev、GPIO、SPI 和 LVGL 资源。状态栏业务数据未接入，屏上显示的是演示 UI。`rk3506_app` 当前使用 `LOAD_ANIM_MOVE_LEFT`、320 ms、`lv_anim_path_ease_in_out` 作为默认导航动画，各页按启动、菜单或返回情境覆盖；历史无动画及 250 ms ease-out 配置不能用于判断当前行为。
+- `display_app` 复用 P3 的 SPI mode 3 屏驱动和 LVGL display port。`--display-only --page Pages/NAME` 跳过按键设备并选择单页；省略 `--page` 从 Startup 待机页开始。SIGINT/SIGTERM 退出，释放 evdev、GPIO、SPI 和 LVGL 资源。状态栏业务数据未接入，屏上显示的是演示 UI。`display_app` 当前使用 `LOAD_ANIM_MOVE_LEFT`、320 ms、`lv_anim_path_ease_in_out` 作为默认导航动画，各页按启动、菜单或返回情境覆盖；历史无动画及 250 ms ease-out 配置不能用于判断当前行为。
 
 ## 当前源码验证
 
@@ -102,10 +104,10 @@ P4 已有显示与导航验收记录；以下用于新产物回归，不要求�
 回归沿用已目视验证的 SPI mode 3、32 MHz 请求档和经目标系统核实的设备节点，限时运行：
 
 ```text
-timeout -s TERM 90 ./rk3506_app --display-only --page Pages/StarMap /dev/spidev0.0 /dev/gpiochipN 32000000
+timeout -s TERM 90 ./display_app --display-only --page Pages/StarMap /dev/spidev0.0 /dev/gpiochipN 32000000
 ```
 
-`gpiochipN` 为板端按 `gpiodetect` 标签核实的 GPIO0（RST/DC 已于 2026-12-17 改接 GPIO0_C4/C5；P4 验收时为 `/dev/gpiochip1`）。这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./rk3506_app /dev/spidev0.0 /dev/gpiochip1 32000000 /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
+`gpiochipN` 为板端按 `gpiodetect` 标签核实的 GPIO0（RST/DC 已于 2026-12-17 改接 GPIO0_C4/C5；P4 验收时为 `/dev/gpiochip1`）。打样板（X1_RK3506_FROUND_V1.0）的 RST/DC 在前板接反，需另加 `--dc GPIO0_C4 --rst GPIO0_C5` 覆盖默认引脚，见 [硬件定型记录](../board/rk3506j/HARDWARE.md) 第 0 节。这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./display_app /dev/spidev0.0 /dev/gpiochip1 32000000 /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
 
 P3 benchmark 在此请求档正常显示并完成整轮测试，但其帧率不能代替 P4 页面实测。最新产物仍需核对画面、动画、刷新时长和输入响应；47 MHz 请求档曾无法点亮屏幕，不能作为提速方案。物理 CS/DC/SCLK 波形尚未测量。
 
