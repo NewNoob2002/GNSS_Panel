@@ -2,6 +2,7 @@
 
 #include "GpioPin.h"
 #include "SpiMaster.h"
+#include "rm690a0_init.h"
 
 /** 当前 126×294 RM690A0 面板；阻塞命令只在主循环且无在途 DMA 时调用，无虚函数与动态分配。 */
 class PanelRm690a0 {
@@ -29,13 +30,13 @@ class PanelRm690a0 {
     /** 物理宽度固定为 126；逻辑旋转由显示端口完成。 */
     constexpr uint16_t
     width() const {
-        return 126;
+        return RM690A0_WIDTH;
     }
 
     /** 物理高度固定为 294，无列/行偏移。 */
     constexpr uint16_t
     height() const {
-        return 294;
+        return RM690A0_HEIGHT;
     }
 
     /** 拉低 CS，开始窗口/像素事务。 */

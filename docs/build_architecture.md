@@ -45,6 +45,8 @@ Linux 的 `Vendor/Linux/CMakeLists.txt` 用 `LINUX_APP_DISPLAY`、`LINUX_APP_SUR
 
 ## 4. 规则
 
+`Vendor/Panel` 的 L4 `panel::rm690a0` 是 HC32 与 Linux 面板驱动共用的屏模组参数，只有数据；两侧的面板测试各自独立写出期望序列，改表须同时改测试。
+
 `Vendor/HostLog` 的 L4 `host::log` 是 Linux/Simulator 共用的日志适配器，启动时安装同步 sink，只有这两个平台可以链接 `host::log` 和 `External/spdlog` 的 `spdlog::spdlog`（完整上游 v1.17.0，MIT，版本与来源见适配器 CMake）；HC32 禁止包含或链接 spdlog。
 `GNSS_LOG_LEVEL=debug|info|warn|error|off` 设置运行时最小日志级别（无效值保留当前值），`GNSS_LOG_COLOR=always|never` 可覆盖默认终端自动颜色；每条已投递消息同步刷新，保证默认 `app_fatal` 在 abort 前完成输出。`app::log_headers` 根据构建配置传播数值 `APP_LOG_COMPILE_LEVEL`（DEBUG=0、INFO=1），`APP_LOG_DEFAULT_LEVEL` 默认与其一致；Release 的 DEBUG 宏不求值实参，直接 API 调用也不能绕过编译下限。未指定构建类型时采用 INFO 策略。
 

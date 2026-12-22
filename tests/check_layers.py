@@ -84,6 +84,9 @@ DIRECTORY_LAYER_MAP: List[Tuple[str, Tuple[int, Optional[int]]]] = [
     ("Vendor/HC32/Products", (LAYER_L5, None)),
     ("Vendor/HC32", (LAYER_L5, None)),
 
+    # HC32 与 Linux 面板驱动共用的屏模组参数
+    ("Vendor/Panel", (LAYER_L4, None)),
+
     # Linux/Simulator 共用的主机日志适配器
     ("Vendor/HostLog", (LAYER_L4, None)),
 

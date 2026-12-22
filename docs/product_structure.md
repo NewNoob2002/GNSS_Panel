@@ -27,6 +27,7 @@ Vendor/HC32/
   Display/                带屏产品入口（hc32::display）、显示协议表（hc32::display_protocol）、显示 HAL，以及 AppPlatform/（hc32::app_platform：DeviceManager 设备对象 + 初始化步骤）、Panel/（hc32::panel）、Lvgl/（hc32::lvgl_port）
   Products/<产品>/        product.cmake、product_config.h、产品专属源码
   cmake/portable.cmake    跨平台便携目标定义，供固件、模拟器与主机测试共享
+Vendor/Panel/             RM690A0 屏模组参数（尺寸、复位时序、初始化命令），HC32 与 Linux 面板驱动共用
 Vendor/Simulator/         唯一 PC SDL 模拟器：SIM_BACKEND=Board（默认，共享应用 + AppPlatform + 固件 HAL_Power.cpp）或 Demo（Linux 演示后端）；配置用自身 lv_conf.h，使用 portable.cmake 链接便携目标
 Vendor/Linux/Apps/Display/ RK3506 屏幕应用、Backends/Demo 演示后端与主机测试；配置用 config/lv_conf.h；独立逻辑应用位于相邻 Apps/Survey/
 ```

@@ -19,6 +19,7 @@ This repository follows the X-TRACK workspace layout (`App/`, `Frameworks/`, `Ex
   - `cmake/portable.cmake` defines portable host-compilable targets (`hc32::state`, `hc32::power_policy`, `hc32::app_platform`, etc.) reused by firmware, Simulator, and tests without cross-module source inclusion.
   - `Products/<Product>/` holds `product.cmake` (version, image prefix, display flag), `product_config.h` (feature switches included through `mcu_config.h`) and product-only sources (X1: entry point, keys, SOC compensation, protocol table).
 - `Vendor/Simulator/` is the unified PC SDL2 simulator (`SIM_BACKEND=Board|Demo`, defaulting to `Board` with `SIM_PRODUCT=X1Pro|XBase`), using `Vendor/Simulator/lv_conf.h`.
+- `Vendor/Panel/` holds the RM690A0 module data (size, reset timing, init commands) shared by the HC32 and Linux panel drivers; it contains no bus access.
 - `Vendor/Linux/` holds the display app `Apps/Display/` (RK3506 port, demo backend `Backends/Demo` and Linux host test suite, using `Apps/Display/config/lv_conf.h`) and the independent logic app `Apps/Survey/`. `LINUX_APP_DISPLAY` / `LINUX_APP_SURVEY` select what is built; Survey links no UI code and `tests/check_layers.py` enforces it.
 - `tests/` contains the HC32 host regression tests (protocol, transport, power, per-product tables, display app integration, state ownership, and layer decoupling check via `check_layers.py`). Linux 页面回归另含 `app_startup_power_test`（待机功率）、`app_panel_return_test`（返回首帧与收回时序）；`app_transition_bench` 为手动渲染基准，不注册 CTest。
 
