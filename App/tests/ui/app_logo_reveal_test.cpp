@@ -84,7 +84,8 @@ ppm(const std::string& file, uint8_t brightness = 255) {
     assert(std::fclose(output) == 0);
 }
 
-/** @brief 迁移客户从原单图独立取样；文字客户用无动画的原生 LVGL 零件渲染作终态。 */
+/** @brief 迁移的 A8 客户从未压缩原图独立取样，验证压缩后终态逐像素不变；文字客户与转单色的 RGB565 客户
+ * 没有等价原图，用无动画的原生 LVGL 零件渲染作终态。 */
 std::array<uint16_t, kWidth * kHeight>
 expected_frame(lv_obj_t* root, const logo_parts_t& logo) {
     std::ifstream input(LOGO_REFERENCE_FILE);
@@ -97,6 +98,8 @@ expected_frame(lv_obj_t* root, const logo_parts_t& logo) {
         for (auto cursor = text.find("0x", begin); cursor < end; cursor = text.find("0x", cursor + 2)) {
             bytes.push_back(static_cast<uint8_t>(std::strtoul(text.c_str() + cursor, nullptr, 16)));
         }
+        if (logo.recolor && text.find("LV_COLOR_FORMAT_RGB565") != std::string::npos)
+            bytes.clear();
     }
     auto* container = page::style::box(root, 0, 0, kWidth, kHeight);
     lv_obj_set_style_bg_color(container, lv_color_hex(logo.layout.background), 0);
@@ -112,9 +115,21 @@ expected_frame(lv_obj_t* root, const logo_parts_t& logo) {
         original.data_size = bytes.size();
         original.data = bytes.data();
     }
+    std::vector<std::vector<uint8_t>> pixels(logo.part_count);
+    std::vector<lv_image_dsc_t> parts(logo.part_count);
+    for (unsigned i = 0; i < logo.part_count; ++i) {
+        parts[i] = *static_cast<const lv_image_dsc_t*>(logo.parts[i].image);
+        if (parts[i].header.cf != LV_COLOR_FORMAT_RAW_ALPHA)
+            continue;
+        pixels[i].resize(parts[i].header.w * parts[i].header.h);
+        assert(app::decode_logo(parts[i], pixels[i].data()));
+        parts[i].header.cf = LV_COLOR_FORMAT_A8;
+        parts[i].data = pixels[i].data();
+        parts[i].data_size = pixels[i].size();
+    }
     for (unsigned i = 0; i < (bytes.empty() ? logo.part_count : 1u); ++i) {
         auto* object = lv_image_create(container);
-        lv_image_set_src(object, bytes.empty() ? logo.parts[i].image : &original);
+        lv_image_set_src(object, bytes.empty() ? &parts[i] : &original);
         lv_obj_set_pos(object, logo.layout.x + (bytes.empty() ? logo.parts[i].x : 0),
                        logo.layout.y + (bytes.empty() ? logo.parts[i].y : 0));
         if (logo.recolor) {
@@ -265,6 +280,61 @@ presets(lv_obj_t* root, const std::string& directory) {
         std::printf("%s: exact endpoint, %u-%u ms zero invalidations/flushes, all cancellation phases clean\n",
                     names[preset], quiet_ms + 20, quiet_ms + 180);
     }
+}
+
+/** @brief 手写令牌验证解码边界：损坏数据不越界写、对应零件不显示，解码内存随播放器释放。 */
+void
+compressed(lv_obj_t* root) {
+    constexpr uint8_t kGuard = 0xA5;
+    lv_image_dsc_t image{};
+    image.header.magic = LV_IMAGE_HEADER_MAGIC;
+    image.header.cf = LV_COLOR_FORMAT_RAW_ALPHA;
+    image.header.w = image.header.stride = 70;
+    image.header.h = 2;
+    const auto decode = [&](std::vector<uint8_t> tokens, std::vector<uint8_t>& output) {
+        output.assign(70 * 2 + 1, kGuard);
+        image.data = tokens.data();
+        image.data_size = tokens.size();
+        const bool result = app::decode_logo(image, output.data());
+        assert(output.back() == kGuard);
+        return result;
+    };
+    std::vector<uint8_t> output;
+    // 64 不透明 + 4 个 31 级 + 1 个 1 级 + 64 透明（跨行）+ 7 不透明 = 140。
+    assert(decode({0x7f, 0xff, 0x81, 0x3f, 0x46}, output));
+    assert(output[0] == 255 && output[63] == 255 && output[64] == 248 && output[67] == 248 && output[68] == 8
+           && output[69] == 0 && output[132] == 0 && output[133] == 255 && output[139] == 255);
+    assert(!decode({0x7f, 0x7f}, output));             // 不足。
+    assert(!decode({0x7f, 0x7f, 0x7f}, output));       // 末个行程超出图像。
+    assert(!decode({}, output));
+
+    const uint8_t broken[] = {0x7f, 0x7f, 0x7f};
+    image.data = broken;
+    image.data_size = sizeof(broken);
+    const logo_part_t piece{&image, 0, 0, 0};
+    logo_parts_t logo{&piece, nullptr, 1,    1,     {0, 0xffffff, 100, 40},
+                      70,     2,       true, false, {0, 0, 1, 0, false, 900, 300, 1300, LOGO_EFFECT_CASCADE}};
+    lv_mem_monitor_t before, after;
+    lv_mem_monitor(&before);
+    {
+        app::LogoReveal reveal;
+        reveal.create(root, logo);
+        reveal.play();
+        advance(1400);
+        assert(std::all_of(frame.begin(), frame.end(), [](auto pixel) { return pixel == 0; }));
+    }
+    for (unsigned i = 0; i < 3; ++i) { // 重建与父对象先删两条路径都须释放。
+        app::LogoReveal reveal;
+        reveal.create(root, oem_logo_parts);
+        reveal.create(root, oem_logo_parts);
+        if (i)
+            lv_obj_clean(root);
+    }
+    lv_mem_monitor(&after);
+    assert(after.used_cnt == before.used_cnt);
+    lv_obj_invalidate(root);
+    advance(20);
+    std::printf("compressed: token bounds, corrupt part hidden, decode buffer released\n");
 }
 
 /** @brief 实心合成图独立验证 wipe 真实像素柔边；整个屏幕扫描确保无越界绘制。 */
@@ -435,6 +505,7 @@ main(int argc, char** argv) {
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
     loading(root, directory);
     presets(root, directory);
+    compressed(root);
     wipe_edge(root);
     startup(root, directory);
     lv_obj_delete(root);

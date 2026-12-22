@@ -115,6 +115,22 @@ flush(lv_display_t* driver, const lv_area_t* area, uint8_t* px_map) {
     lv_display_flush_ready(driver);
 }
 
+/** 压缩的 Logo 零件由播放器解码到内存后显示，图源不再是资源地址，按 A8 格式与尺寸识别。 */
+static lv_obj_t* find_logo(lv_obj_t* root, const lv_image_dsc_t& part) {
+    if (lv_obj_is_hidden(root))
+        return nullptr;
+    if (lv_obj_check_type(root, &lv_image_class)) {
+        const auto* source = static_cast<const lv_image_dsc_t*>(lv_image_get_src(root));
+        if (source && source->header.cf != LV_COLOR_FORMAT_RAW_ALPHA && source->header.w == part.header.w
+            && source->header.h == part.header.h)
+            return root;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        if (auto* found = find_logo(lv_obj_get_child(root, static_cast<int32_t>(i)), part))
+            return found;
+    return nullptr;
+}
+
 int main(int argc, char** argv) {
     if (argc > 3)
         return 2;
@@ -258,7 +274,7 @@ int main(int argc, char** argv) {
             assert(loading_page && loading_page->getManager()->isSwitching());
             assert(loading_page->getLoadAnimType() == PAGE_ANIM::FADE_THROUGH);
             assert(lv_obj_is_hidden(loading_root));
-            assert(!find_image(lv_screen_active(), loading_logo));
+            assert(!find_logo(lv_screen_active(), *static_cast<const lv_image_dsc_t*>(loading_logo)));
             advance(150);
             assert(loading_page->getManager()->isSwitching() && lv_obj_is_hidden(loading_root));
             // 遮罩直接渐变到 Logo 底色（最上层子对象），不经过黑色。
@@ -272,11 +288,11 @@ int main(int argc, char** argv) {
             assert(lv_color_to_u32(lv_obj_get_style_bg_color(loading_root, LV_PART_MAIN)) == logo_background);
             assert(lv_obj_get_style_opa(loading_root, LV_PART_MAIN) == LV_OPA_COVER);
             assert(lv_obj_get_x(loading_root) == 0 && lv_obj_get_y(loading_root) == 0);
-            auto* logo = find_image(lv_screen_active(), loading_logo);
+            auto* logo = find_logo(lv_screen_active(), *static_cast<const lv_image_dsc_t*>(loading_logo));
             assert(logo && lv_obj_get_style_image_opa(logo, LV_PART_MAIN) == LV_OPA_TRANSP);
             assert(!find_label(lv_screen_active(), i18n::text(i18n::TextId::SystemLoadingTitle)));
             advance(1000); // Logo 的完整 1300 ms 窗口从 DidAppear 才开始。
-            assert(find_image(lv_screen_active(), loading_logo));
+            assert(find_logo(lv_screen_active(), *static_cast<const lv_image_dsc_t*>(loading_logo)));
             assert(!find_label(lv_screen_active(), i18n::text(i18n::TextId::SystemLoadingTitle)));
             lv_tick_inc(5000); // A stalled host frame must not lose the loading completion request.
             lv_timer_handler();
@@ -286,7 +302,7 @@ int main(int argc, char** argv) {
             assert(!app.back());                   // Loading replaced Startup, rather than retaining it underneath.
             app.on_input(Input::Release);          // Cross-page release must not activate the next page.
             advance(400);
-            assert(!find_image(lv_screen_active(), loading_logo));
+            assert(!find_logo(lv_screen_active(), *static_cast<const lv_image_dsc_t*>(loading_logo)));
             assert(find_label(lv_screen_active(), i18n::text(i18n::TextId::SystemLoadingTitle)));
             // Steps take their simulated check time (0/400/1200/700/200 ms, each shown at least 300 ms).
             assert(find_label(lv_screen_active(), i18n::text(i18n::TextId::LoadingConfiguration))

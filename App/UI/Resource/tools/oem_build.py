@@ -20,6 +20,7 @@ image = "logo.png"                  # PNG 自动检测源底色/前景，再按 
 # timings = "0:0:250|1:50:300"      # cascade 组延迟/时长，相对 background_ms
 # max_error = 20                    # PNG RGB565 回读最大通道误差，0..255
 # fit = false                       # PNG 超屏时显式等比缩小
+# monochrome = true                 # RGB565 C 源：按 colors 的底色/前景转单色 A8，并清除 JPEG 噪点
 # text = "NOVA RTK"                 # 替代 image：每个非空白字符为一个 A8 零件
 # font = "../../font/Oswald-Bold.ttf" # 文字必须指定字体
 # size = 40                         # 字号，1..126；超过 294x126 报错
@@ -57,6 +58,7 @@ from pathlib import Path
 
 import convert_images_v9 as codec
 import convert_logo_a8 as converter
+import logo_rle
 import png_logo
 import split_logo_a8 as splitter
 
@@ -278,6 +280,23 @@ def effect(config: dict, parts: list[splitter.Part], timings: str, can_highlight
     return text, total
 
 
+def monochrome(source: codec.Parsed9, bg: int, fg: int, x: int, y: int) -> tuple[codec.Parsed9, int, int]:
+    """RGB565 单色 Logo 转 A8 并裁剪；低于 40 或不低于 224 的 alpha 视为 JPEG 噪点，归为全透明或不透明。"""
+    if source.cf != 'RGB565':
+        raise ValueError('logo.monochrome 仅用于 RGB565 C 源')
+    rgba = b''.join(bytes((*codec.rgb565_to_rgb888(source.data[n] | source.data[n + 1] << 8), 255))
+                    for n in range(0, len(source.data), 2))
+    rgb = [tuple(value.to_bytes(3, 'big')) for value in (bg, fg)]
+    converted = converter.convert(codec.Image8(Path(source.symbol), source.symbol, source.cf, source.w, source.h,
+                                               len(source.data), rgba),
+                                  background=rgb[0], foreground=rgb[1])
+    print(f'{source.symbol}: 单色转换最大误差 {converted.maximum}/255，平均 {converted.mean:.6f}/255')
+    image = converted.image
+    image.data = bytes(0 if a < 40 else 255 if a >= 224 else a for a in image.data)
+    result, = codec.parse_v9_text(codec.render_c_file([image]))
+    return result, x + converted.x, y + converted.y
+
+
 def build(directory: Path, output: Path | None = None) -> dict[str, bytes]:
     """验证所有输入及 C 回读后才写生成物；返回可逐字节比较的稳定输出。"""
     with (directory / 'oem.toml').open('rb') as file:
@@ -289,7 +308,7 @@ def build(directory: Path, output: Path | None = None) -> dict[str, bytes]:
     fields(colors, 'background logo text footer_text', 'colors')
     bg, fg, text_color = [color(colors[key]) for key in ('background', 'logo', 'text')]
     footer_color = color(colors.get('footer_text', colors['text']))
-    fields(logo, 'image text font size groups timings max_error fit', 'logo')
+    fields(logo, 'image text font size groups timings max_error fit monochrome', 'logo')
     if ('image' in logo) == ('text' in logo):
         raise ValueError('logo.image 与 logo.text 必须二选一')
     names = device_names(config.get('device_name', {}))
@@ -322,9 +341,11 @@ def build(directory: Path, output: Path | None = None) -> dict[str, bytes]:
             original = path.read_text()
             source, = codec.parse_v9_text(original)
             _, _, x, y = splitter.layout_from(original, source.symbol)
-            recolor = source.cf == 'A8'
             if source.cf not in ('A8', 'RGB565'):
                 raise ValueError('迁移 C 源只接受 A8/RGB565')
+            if logo.get('monochrome', False) is True:
+                source, x, y = monochrome(source, bg, fg, x, y)
+            recolor = source.cf == 'A8'
         else:
             raise ValueError('logo.image 只支持 PNG 或迁移 C 源')
         source.symbol = 'oem_logo'
@@ -338,10 +359,16 @@ def build(directory: Path, output: Path | None = None) -> dict[str, bytes]:
     if not 0 <= x <= 294 - source.w or not 0 <= y <= 126 - source.h:
         raise ValueError('Logo 包围盒超出 294x126')
     parameters, total = effect(config.get('effect', {}), parts, timings, recolor)
-    # 复用拆分器的 C 资源/组表生成；RGB565 跳过拆分，字节保持原样。
+    # 复用拆分器的 C 资源/组表生成；A8 零件行程压缩，RGB565 跳过拆分与压缩，字节保持原样。
     rendered = splitter.render(source, (bg, fg, x, y), parts, timings,
-                               highlight=recolor, effect=parameters, recolor=recolor)
-    if [p.data for p in codec.parse_v9_text(rendered)] != [p.image.data for p in parts]:
+                               highlight=recolor, effect=parameters, recolor=recolor,
+                               render_images=logo_rle.render if recolor else codec.render_c_file)
+    if recolor:
+        same = ([[logo_rle.level(a) for a in data] for data in logo_rle.parse(rendered)]
+                == [[logo_rle.level(a) for a in p.image.data] for p in parts])
+    else:
+        same = [p.data for p in codec.parse_v9_text(rendered)] == [p.image.data for p in parts]
+    if not same:
         raise ValueError('生成 C 回读不一致')
     header = ('/** @file oem_config.h @brief 由 oem_build.py 生成，请修改 oem.toml 后重新生成。 */\n'
               '#ifndef APP_OEM_CONFIG_H\n#define APP_OEM_CONFIG_H\n\n')

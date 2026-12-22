@@ -15,6 +15,7 @@ import convert_images_v9 as converter
 import convert_logo_a8 as logo_converter
 import png_logo
 import split_logo_a8 as splitter
+import logo_rle
 import test_oem_build
 
 
@@ -273,7 +274,7 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(parsed.cf, "RGB565")
 
     def test_logo_parts_exact_reconstruction(self):
-        """部署零件从 C 独立回读，max 与相加重建都逐字节等于旧数组。"""
+        """部署零件从 C 独立回读解压，max 与相加重建都等于旧数组的 LVGL 混色级数。"""
         for customer, count in (('singularxyz', 10), ('neutral', 1)):
             original_path = converter.HERE.parent / 'oem' / customer / 'logo.c'
             original, = converter.parse_v9_text(original_path.read_text())
@@ -281,19 +282,21 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(len(parts), count)
             deployed = original_path.parent / 'generated' / 'oem_logo.c'
             deployed_text = deployed.read_text()
-            images = {p.symbol: p for p in converter.parse_v9_text(deployed_text)}
+            sizes = re.findall(r'const lv_image_dsc_t (\w+) = \{.*?\.w = (\d+),\s*\.h = (\d+),', deployed_text, re.S)
+            images = {name: converter.Image9(name, int(w), int(h), 'A8', int(w), data)
+                      for (name, w, h), data in zip(sizes, logo_rle.parse(deployed_text), strict=True)}
             rows = re.findall(r'\{&(\w+),\s*(-?\d+),\s*(-?\d+),\s*(\d+)\}', deployed_text)
             self.assertEqual(len(rows), count)
             restored = []
             for symbol, x, y, group in rows:
-                im = images[symbol]
-                restored.append(splitter.Part(converter.Image9(im.symbol, im.w, im.h, im.cf, im.stride, im.data),
-                                               int(x), int(y), int(group)))
-            self.assertEqual([p.image.data for p in parts], [p.image.data for p in restored])
+                restored.append(splitter.Part(images[symbol], int(x), int(y), int(group)))
+            self.assertEqual([logo_rle.decode(logo_rle.encode(p.image.data)) for p in parts],
+                             [p.image.data for p in restored])
+            original.data = logo_rle.decode(logo_rle.encode(original.data))
             splitter.verify(original, restored)
             if count == 10:
                 bounds = [(p.x + min(n % p.image.w for n, a in enumerate(p.image.data) if a > 24),
-                           p.x + max(n % p.image.w for n, a in enumerate(p.image.data) if a > 24)) for p in restored]
+                           p.x + max(n % p.image.w for n, a in enumerate(p.image.data) if a > 24)) for p in parts]
                 self.assertEqual(bounds, [(2, 28), (27, 39), (36, 59), (54, 83), (83, 105),
                                           (104, 116), (114, 139), (137, 154), (154, 241), (248, 260)])
                 self.assertLess(parts[1].x, parts[0].x + parts[0].image.w)  # 斜体列重叠仍不混字。

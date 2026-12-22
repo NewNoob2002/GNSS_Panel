@@ -2,13 +2,16 @@ name = "RGK"
 
 [colors]
 background = "ffffff"
-logo = "de2821"
+logo = "f73c39"
 text = "f2f4f5"
 footer_text = "a4adb5"
 
 [logo]
-# RGB565 原数组保持单零件，忽略 logo 着色与高光。
+# 原图为带 JPEG 噪点的整屏 RGB565 单色字标，转 A8；着色取原图字标主色。
 image = "logo.c"
+monochrome = true
+# 图标与字母同组，保持整体淡入。
+groups = "0,1,2,3"
 
 [device_name]
 en = "GNSS RTK"
@@ -17,3 +20,5 @@ footer_ru = "Приёмник GNSS RTK"
 
 [effect]
 preset = "cascade"
+# 与原 RGB565 版本一致，不加扫光。
+highlight = false

@@ -128,7 +128,7 @@ def layout_from(text: str, symbol: str) -> tuple[int, int, int, int]:
 def render(source: codec.Parsed9, layout: tuple, parts: list[Part], timings: str = '',
            highlight: bool = True,
            effect: str = '{150, 50, 250, 6, true, 900, 300, 1300, LOGO_EFFECT_CASCADE}',
-           recolor: bool = True) -> str:
+           recolor: bool = True, render_images=codec.render_c_file) -> str:
     """生成 v9 零件、组时间覆盖及公开静态表，不编译原整图。"""
     bg, fg, x, y = layout
     count = max(p.group for p in parts) + 1
@@ -139,7 +139,7 @@ def render(source: codec.Parsed9, layout: tuple, parts: list[Part], timings: str
             if not 0 <= group < count or not 0 <= delay <= 60000 or not 1 <= duration <= 60000 or group in overrides:
                 raise ValueError('无效或重复的 --timings 组/延迟/时长')
             overrides[group] = (delay, duration)
-    text = codec.render_c_file([p.image for p in parts])
+    text = render_images([p.image for p in parts])
     text += '\n#include "UI/Resource/LogoParts.h"\n'
     text += f'const system_loading_logo_layout_t {source.symbol}_layout = {{0x{bg:06x}, 0x{fg:06x}, {x}, {y}}};\n'
     text += f'static const logo_part_t {source.symbol}_pieces[] = {{\n'
