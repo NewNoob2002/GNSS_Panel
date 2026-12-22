@@ -71,6 +71,12 @@ void WorkSettings::apply() {
     model_->apply();
 }
 
+// 协议 8 项、信道 10 项只能单向循环，按住 Power 连续切换；预设与“应用”不连发。
+bool WorkSettings::wantsConfirmRepeat() const {
+    const auto control = view_.control(lv_group_get_focused(lv_group_get_default()));
+    return control == WorkSettingsView::Control::Protocol || control == WorkSettingsView::Control::Channel;
+}
+
 void WorkSettings::onCommitRequest() {
     if (view_.control(lv_group_get_focused(lv_group_get_default())) == WorkSettingsView::Control::Apply)
         apply();

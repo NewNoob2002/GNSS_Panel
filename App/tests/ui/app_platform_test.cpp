@@ -329,6 +329,51 @@ void key_response(fixture::State& device) {
     sample_keys(500);
     assert(on_page("Pages/WorkSettings") && focus_text(i18n::text(i18n::TextId::Apply)));
 
+    // 按住 Power：信道 0.5 s 后每 0.2 s 切一项，松手不再多切；短于 0.5 s 仍是一次单击。
+    choose(i18n::TextId::Apply);
+    active->on_input(App::InputAction::PreviousFocus);
+    sample_keys(500);
+    const auto channel = [&](unsigned steps) {
+        char value[64];
+        i18n::option_text(i18n::TextId::WorkRadioChannelOptions,
+                          (device.work.channel + steps) % hal::kRadioChannelCount, value, sizeof(value));
+        return focus_text(value) != nullptr;
+    };
+    const auto hold = [](unsigned ms) {
+        active->on_key(Key::Power, true);
+        sample_keys(ms);
+        active->on_key(Key::Power, false);
+        sample_keys(300);
+    };
+    // 前面夹在两次 Function 之间的 Power 已切过一次信道。
+    assert(channel(1));
+    hold(400);
+    assert(channel(2));
+    hold(1000); // 去抖后约 500、700、900 ms 各一次。
+    assert(channel(5));
+    // 按住途中换焦点：停止连发，松手也不作用于新焦点。
+    active->on_key(Key::Power, true);
+    sample_keys(600);
+    assert(channel(6));
+    active->on_key(Key::Function, true);
+    sample_keys(40);
+    active->on_key(Key::Function, false);
+    sample_keys(1000);
+    assert(focus_text(i18n::text(i18n::TextId::Apply)));
+    active->on_key(Key::Power, false);
+    sample_keys(300);
+    assert(device_requests == requests + 2);
+    // 其他控件不连发：按住“返回”不会提前触发；取消输入后松手也不触发。
+    tap(Key::Function);
+    active->on_key(Key::Power, true);
+    sample_keys(1500);
+    assert(on_page("Pages/WorkSettings"));
+    active->cancel_input();
+    sample_keys(300);
+    assert(on_page("Pages/WorkSettings"));
+    choose(i18n::TextId::Apply);
+    sample_keys(300);
+
     // 双击“返回”按钮：回到首页后第二击不得再次进入。
     tap(Key::Function);
     sample_keys(500);

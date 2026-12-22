@@ -36,6 +36,11 @@ class InputRouter {
     const lv_obj_t* confirm_focus_ = nullptr;
     lv_obj_t* pressed_ = nullptr;
     const char* pressed_page_ = nullptr;
+    /** @brief 按住 Power 连发：只在按下时所在的控件上生效，切页、取消或换焦点后须松手重按。 */
+    enum class Repeat { Idle, Armed, Repeating, Blocked } repeat_ = Repeat::Idle;
+    uint64_t repeat_ms_ = 0;
+    const lv_obj_t* repeat_focus_ = nullptr;
+    bool poll_repeat(uint64_t now_ms, bool held, bool allowed);
     void dispatch_input(App::InputAction action);
     bool stray_confirm(uint64_t now_ms) const;
 };

@@ -95,6 +95,7 @@ void InputRouter::cancel_input() {
 
 void InputRouter::cancel_keys() {
     (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel});
+    repeat_ = Repeat::Blocked;
     key_page_ = current_page();
     pending_action_ = InputAction::None;
 }
@@ -134,6 +135,9 @@ void InputRouter::poll_keys(uint64_t now_ms) {
             pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
         return;
     }
+    if (poll_repeat(now_ms, sample.power_held,
+                    !sample.function_held && current && current->wantsConfirmRepeat()))
+        return;
     if (sample.power != ButtonGesture::Action::None) {
         /** @brief Power 不区分单双击，每次松手都是一次确认。 */
         if (stray_confirm(now_ms))
@@ -142,6 +146,37 @@ void InputRouter::poll_keys(uint64_t now_ms) {
         pending_action_ = InputAction::Confirm;
     } else if (sample.function != ButtonGesture::Action::None)
         pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
+}
+
+/** @brief Function 按下时暂停：确认会清掉它的手势，使换焦点失灵。
+ *  @return 本次采样已由连发处理；连发后的松手不再算一次单击。 */
+bool InputRouter::poll_repeat(uint64_t now_ms, bool held, bool allowed) {
+    constexpr uint64_t kDelayMs = 500, kIntervalMs = 200;
+    if (!held) {
+        const bool repeated = repeat_ == Repeat::Repeating;
+        repeat_ = Repeat::Idle;
+        return repeated;
+    }
+    if (repeat_ == Repeat::Idle) {
+        repeat_ = allowed ? Repeat::Armed : Repeat::Blocked;
+        repeat_ms_ = now_ms + kDelayMs;
+        repeat_focus_ = focused();
+    }
+    if (repeat_ == Repeat::Blocked)
+        return false;
+    /** @brief 已连发时即使中途失去资格也保持 Repeating，使松手仍被吞掉。 */
+    if (!allowed || focused() != repeat_focus_) {
+        if (repeat_ == Repeat::Armed)
+            repeat_ = Repeat::Blocked;
+        return false;
+    }
+    if (now_ms < repeat_ms_)
+        return false;
+    repeat_ = Repeat::Repeating;
+    repeat_ms_ = now_ms + kIntervalMs;
+    confirm_ms_ = now_ms;
+    pending_action_ = InputAction::Confirm;
+    return true;
 }
 
 bool InputRouter::run_pending() {

@@ -128,6 +128,12 @@ public:
         return false;
     }
 
+    /** @brief Allow a held Power key to repeat Confirm on the focused control (cycling long option lists). */
+    virtual bool
+    wantsConfirmRepeat() const {
+        return false;
+    }
+
     /** @brief Consume a back request; return true to suppress navigation. */
     virtual bool
     onBackRequest() {
