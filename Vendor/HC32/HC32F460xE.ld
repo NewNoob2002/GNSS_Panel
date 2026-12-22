@@ -197,6 +197,14 @@ SECTIONS
         __bss_end_ret_ram__ = .;
     } >RET_RAM
 
+    /* 故障记录：启动代码不清零，复位后保留，断电丢失。 */
+    .ret_ram_noinit (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.ret_ram_noinit*))
+        . = ALIGN(4);
+    } >RET_RAM
+
     .heap_stack (NOLOAD) :
     {
         . = ALIGN(8);

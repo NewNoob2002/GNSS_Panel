@@ -18,6 +18,7 @@
 #include "panel_protocol.h"
 #include "display_protocol.h"
 #include "slave_i2c.h"
+#include <ots.h>
 #endif
 
 CM_I2C_TypeDef fake_i2c1, fake_i2c2;
@@ -169,6 +170,37 @@ test_slave_transactions() {
     assert(slave_i2c_diagnostics.parser_timeouts == 1);
     write_request(frame(NM_PANEL_INFO1_ID));
     assert(crc_valid(read_response(NM_PROTOCOL_INFO1_MSG_PACK_LEN)));
+
+    // 主控不读响应：到时前仍占用缓冲并拒绝新请求，到时后丢弃；请求保持待确认，新请求可处理。
+    State::Request_Work(systemInfo.host.work);
+    write_request(frame(NM_PANEL_INFO3_ID));
+    fake_ms += SLAVE_RESPONSE_TIMEOUT_MS - 1U;
+    const auto busy = slave_i2c_diagnostics.response_busy;
+    write_request(frame(NM_PANEL_INFO1_ID));
+    assert(slave_i2c_diagnostics.response_busy == busy + 1U && slave_i2c_diagnostics.expired_responses == 0);
+    fake_ms += 1U;
+    write_request(frame(NM_PANEL_INFO1_ID));
+    assert(slave_i2c_diagnostics.expired_responses == 1 && systemInfo.request.work_pending);
+    response = read_response(NM_PROTOCOL_INFO1_MSG_PACK_LEN);
+    assert(response[4] == NM_PANEL_INFO1_ID && crc_valid(response));
+    // 主控正在读时即使超时也不丢弃，读完照常确认。
+    write_request(frame(NM_PANEL_INFO3_ID));
+    read_response(5, false);
+    fake_i2c1.SR = 0;
+    fake_ms += SLAVE_RESPONSE_TIMEOUT_MS - 1U;
+    slave_i2c_update();
+    assert(slave_i2c_diagnostics.expired_responses == 1 && systemInfo.request.work_pending);
+    fake_i2c1.SR = I2C_FLAG_NACKF | I2C_FLAG_STOP;
+    fake_irqs[I2C_EEI_IRQN_DEF]();
+    response = read_response(NM_PROTOCOL_PINFO3_MSG_PACK_LEN);
+    assert(response[4] == NM_PANEL_INFO3_ID && crc_valid(response) && !systemInfo.request.work_pending);
+
+    // 接收溢出只由中断计数，主循环汇总到系统状态。
+    const auto errors = systemInfo.diag.i2c_errors;
+    slave_i2c_diagnostics.rx_overflow = slave_i2c_diagnostics.rx_overflow + 1U;
+    assert(systemInfo.diag.i2c_errors == errors);
+    slave_i2c_update();
+    assert(systemInfo.diag.i2c_errors == errors + 1U);
 
     fake_primask = 1;
     assert(slave_i2c_init() == LL_OK);
@@ -914,6 +946,20 @@ test_resident_off() {
     assert(fake_system_resets == resets);
 }
 
+#if !defined(POWER_TESTS_ONLY)
+/** 温度中断只置标志，状态由主循环写入。 */
+static void
+test_ots_interrupt() {
+    HAL::Battery_Init();
+    State::Power().batteryInfo.fOtsTemp = 0.0f;
+    fake_ots_callback();
+    assert(systemInfo.power.batteryInfo.fOtsTemp == 0.0f);
+    HAL::Power_Update();
+    assert(systemInfo.power.batteryInfo.fOtsTemp == 25.0f);
+    State::Reset();
+}
+#endif
+
 int
 main() {
 #ifndef POWER_TESTS_ONLY
@@ -925,6 +971,7 @@ main() {
     test_device_failures();
     test_state_requests();
     test_charger_variants();
+    test_ots_interrupt();
 #endif
     test_power_on();
     test_hold_and_blink();

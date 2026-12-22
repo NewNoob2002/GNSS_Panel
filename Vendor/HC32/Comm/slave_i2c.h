@@ -12,6 +12,8 @@
 #define SLAVE_TX_BUFFER_SIZE    256
 #define SLAVE_RX_BUFFER_SIZE    512
 #define SLAVE_I2C_TX_EMPTY_BYTE 0x00U
+/** 响应发布后主控超过此时间仍未完整读出则丢弃；主控约每 0.6 s 轮询一次。 */
+#define SLAVE_RESPONSE_TIMEOUT_MS 2000U
 /* Define port and pin for SDA and SCL */
 #define I2C_SCL_PORT            (GPIO_PORT_A)
 #define I2C_SCL_PIN             (GPIO_PIN_03)
@@ -48,6 +50,7 @@ typedef struct {
     uint32_t recoveries;
     uint32_t init_failures;
     uint32_t last_recovery_sr;
+    uint32_t expired_responses; /**< 主控超时未读而丢弃的响应 */
 } SlaveI2cDiagnostics;
 
 extern volatile SlaveI2cDiagnostics slave_i2c_diagnostics;

@@ -21,9 +21,12 @@ HAL::Power_AdjustPercent(uint16_t actualPercent) {
     return actualPercent;
 }
 
+// 中断只置标志，换算与写状态在主循环完成；结果寄存器保持到下一次 OtsStart()。
+static volatile bool ots_ready;
+
 static void
 ots_callback(void) {
-    State::Power().batteryInfo.fOtsTemp = OTS_CalculateTemp();
+    ots_ready = true;
 }
 
 void
@@ -34,6 +37,10 @@ HAL::Battery_Init() {
 void
 HAL::Power_Update() {
     WatchDog_Feed();
+    if (ots_ready) {
+        ots_ready = false;
+        State::Power().batteryInfo.fOtsTemp = OTS_CalculateTemp();
+    }
     OtsStart();
     Power_ProductUpdate();
     Power_GetInfo(&State::Power());

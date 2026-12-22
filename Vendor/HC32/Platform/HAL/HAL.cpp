@@ -5,6 +5,7 @@
 #include "addon_gpio.h"
 #include <delay.h>
 #include <dwt.h>
+#include <fault.h>
 #include "elog.h"
 
 static MillisTaskManager taskManager;
@@ -64,9 +65,29 @@ HAL::ResetInterruptController() {
     __enable_irq();
 }
 
+// 必须在时钟初始化和 Power_Init 之前调用：前者可能触发 fault_reset，后者会清除复位标志。
+static void
+restore_fault_record() {
+    // 上电、掉电和 BOR 复位后 RAM 内容不可信。
+    const bool ram_lost = RMU_GetStatus(RMU_FLAG_PWR_ON) == SET || RMU_GetStatus(RMU_FLAG_BROWN_OUT) == SET
+                          || RMU_GetStatus(RMU_FLAG_PWR_DOWN) == SET;
+    fault_record_boot(!ram_lost);
+}
+
+// 连续运行一段时间后才认为故障已恢复，避免反复复位时计数被清零。
+static void
+confirm_stable_run() {
+    static bool confirmed = false;
+    if (!confirmed && millis() >= 60000U) {
+        confirmed = true;
+        fault_record_stable();
+    }
+}
+
 // namesapce HAL
 void
 HAL::HAL_Init() {
+    restore_fault_record();
     disable_JTAG();
     dwt_init();
     SystemClock_Config();
@@ -85,6 +106,12 @@ HAL::HAL_Init() {
 #endif
         /* start EasyLogger */
         elog_start();
+    }
+    if (const fault_record_t* fault = fault_record_last()) {
+        CORE_DEBUG_PRINTF("Last fault: reason %lu at PC=0x%08lx LR=0x%08lx CFSR=0x%08lx, uptime %lu ms, %lu in a row",
+                          (unsigned long)fault->reason, (unsigned long)fault->context.pc,
+                          (unsigned long)fault->context.lr, (unsigned long)fault->context.cfsr,
+                          (unsigned long)fault->uptime_ms, (unsigned long)fault->consecutive_resets);
     }
 #endif
     Power_Init();
@@ -109,6 +136,7 @@ HAL::HAL_Init() {
 void
 HAL::HAL_Update() {
     taskManager.Running(millis());
+    confirm_stable_run();
     static bool reset_pending = false;
     static uint32_t reset_started_ms = 0;
     if (!reset_pending && HAL::Power_ShutdownSoftReset()) {
@@ -289,9 +317,12 @@ SystemClock_Config(void) {
     stcMpllInit.u8PLLState = CLK_PLL_ON;
     stcMpllInit.PLLCFGR_f.PLLSRC = CLK_PLL_SRC_XTAL;
     (void)CLK_PLLInit(&stcMpllInit);
-    /* Wait MPLL ready. */
+    // 此时仍由上电默认的内部时钟运行，SysTick 未启动，只能按次数限时。上限远大于 LL 库内部的等待次数。
+    uint32_t attempts = 1000000U;
     while (SET != CLK_GetStableStatus(CLK_STB_FLAG_PLL)) {
-        ;
+        if (--attempts == 0U) {
+            fault_reset(FAULT_CLOCK, __builtin_return_address(0));
+        }
     }
 
     /* sram init include read/write wait cycle setting */
