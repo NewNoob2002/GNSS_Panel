@@ -67,7 +67,7 @@ LVGL 内部通过 `Utils/lv_ext/LvglLog.h` 注册同一回调，使用 `LVGL` �
 5. **组件自管理**：第三方组件优先使用上游 CMake（LVGL 用 `add_subdirectory`，通过 `LV_BUILD_CONF_PATH` 等选项配置）；没有 CMake 的组件在自身目录维护 `CMakeLists.txt`，父目录只做 `add_subdirectory`。
 6. **命名**：每个目标都提供 `<域>::<组件>` 形式的 ALIAS（`proj::`、`lvgl::`、`fw::`、`app::`、`hc32::`、`sim::`、`linux::`），其他目录只链接 ALIAS 名。
 7. **可替换头文件唯一提供者**：会被模拟器或测试替身替换的头文件（`HAL.h`、`gpio.h`、`delay.h`、`dwt.h`、`hc32_ll.h`、`platform_debug.h` 等）用尖括号包含，真实版本放在各组件的 `port/` 目录并由 `*_port` 目标提供。每个编译单元对每个这类头文件只能解析到一个包含目录，替换由所链接的目标决定，不依赖包含路径顺序。
-8. **自动检查**：`tests/check_layers.py` 通过 CMake File API（codemodel-v2）读取已配置构建目录（`x1pro-debug`、`x1-debug`、`xbase-debug`、`linux-host`、`host-tests`、`simulator-x1pro`）的目标、源文件、包含目录与依赖。目标按定义目录映射到层与 HC32 子层，无法映射的目标直接报错。检查内容包括依赖方向与环、规则 2、3，以及规则 7 的包含歧义。找不到任何构建目录时判为失败。INTERFACE 目标不出现在 codemodel 中，由包含歧义检查间接约束。检查纳入 `tests/` 的 CTest 与 `.pi-orchestrator.json` 验证策略。
+8. **自动检查**：`tests/check_layers.py` 通过 CMake File API（codemodel-v2）读取已配置构建目录（`x1pro-debug`、`x1-debug`、`xbase-debug`、`linux-host`、`host-tests`、`simulator-x1pro`）的目标、源文件、包含目录与依赖。目标按定义目录映射到层与 HC32 子层，无法映射的目标直接报错。检查内容包括依赖方向与环、规则 2、3，以及规则 7 的包含歧义。找不到任何构建目录时判为失败。INTERFACE 目标不出现在 codemodel 中，由包含歧义检查间接约束。检查纳入 `tests/` 的 CTest，由 `./build.py --gate` 统一执行。
 
 ## 5. 现状差距与完成情况（2026-10-21，3.3c 实施后）
 
@@ -83,6 +83,14 @@ LVGL 内部通过 `Utils/lv_ext/LvglLog.h` 注册同一回调，使用 `LVGL` �
 | LVGL 源文件在 HC32、模拟器、Linux、tests 四处手写收集 | 3.3b 处理 | 已完成（3.3b）：通过上游 CMake 与 `project_add_lvgl` 统一构建 |
 
 ## 6. 构建入口与跨 preset 复用
+
+合并前门禁只有一个入口：`./build.py --gate`，本地与 GitHub Actions（`.github/workflows/gates.yml`）执行同一条命令。它编译全部固件的 Debug/Release、模拟器、Linux 与主机测试，运行 CTest 和模拟器冒烟，并在以下情况失败：
+
+- 出现任何编译告警；
+- 固件余量低于 `build.py` 的 `MIN_FREE`（Flash 16 KiB、RAM 8 KiB，RAM 占用已含预留的堆和栈）；这一项在普通编译时同样检查；
+- 相对 `origin/master` 的改动有多余空白或冲突标记（`External/` 除外）。
+
+新增检查项加到 `build.py` 或对应的 CTest，不在别处另写一份命令清单。仓库目录移动或改名后，`build.py` 会识别旧路径的 CMake 缓存并重新配置。
 
 `build.py` 是统一入口，目标直接读取 `CMakePresets.json`，只为没有 preset 的 `tests/`、`App/tests/` 维护一张小表。它约定 preset 的构建目录为 `build/<preset 名>`，且存在同名 build preset；固件产物名取自 HC32 配置时写入的 `generated/firmware_name.txt`。目标按顺序编译：单个 Ninja 已占满 CPU，且后续目标要命中前一目标写入的缓存。
 
