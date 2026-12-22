@@ -57,23 +57,19 @@ int rm_init(struct Rm690a0* s) {
         errno = EINVAL;
         return -1;
     }
-    /* HC32 generic_RM690A0, unchanged values; encoded 255 delay means 500 ms. */
-    static const struct {
-        uint8_t cmd, count, value;
-        unsigned delay;
-    } init[] = {{0x01, 0, 0, 150},  {0xfe, 1, 0x01, 0}, {0x6a, 1, 0x21, 0}, {0xfe, 1, 0x00, 0},
-                {0xc4, 1, 0x80, 0}, {0x35, 1, 0x00, 0}, {0x51, 1, 0xff, 0}, {0x3a, 1, 0x05, 0},
-                {0x20, 0, 0, 0},    {0x11, 0, 0, 500},  {0x29, 0, 0, 500},  {0x36, 1, 0x00, 0}};
-    static const unsigned delays[] = {100, 100, 200, 50, 50, 150};
+    static const struct Rm690a0ResetStep reset_steps[] = RM690A0_RESET_STEPS;
+    static const struct Rm690a0Command commands[] = RM690A0_INIT_COMMANDS(0xff);
     if (rm_release(s) < 0)
         return failed(s);
-    for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
-        if (io->reset(io->context, i % 3 != 1) < 0 || io->sleep_ms(io->context, delays[i]) < 0)
+    for (size_t i = 0; i < sizeof(reset_steps) / sizeof(reset_steps[0]); ++i) {
+        if (io->reset(io->context, reset_steps[i].level) < 0
+            || io->sleep_ms(io->context, reset_steps[i].hold_ms) < 0)
             return failed(s);
     }
-    for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); ++i) {
-        if (send(s, init[i].cmd, &init[i].value, init[i].count, 0) < 0
-            || (init[i].delay && io->sleep_ms(io->context, init[i].delay) < 0))
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
+        const struct Rm690a0Command* item = &commands[i];
+        if (send(s, item->command, &item->value, item->count, 0) < 0
+            || (item->delay_ms && io->sleep_ms(io->context, item->delay_ms) < 0))
             return failed(s);
     }
     s->ready = 1;

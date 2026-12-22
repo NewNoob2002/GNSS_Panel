@@ -40,48 +40,24 @@ PanelRm690a0::init() {
         return false;
     }
     rst.setMode(GPIO_OUTPUT);
-    rst.write(true);
-    delay_ms(100);
-    rst.write(false);
-    delay_ms(100);
-    rst.write(true);
-    delay_ms(200);
+    static constexpr Rm690a0ResetStep reset_steps[] = RM690A0_RESET_STEPS;
+    for (const Rm690a0ResetStep& step : reset_steps) {
+        rst.write(step.level != 0);
+        delay_ms(step.hold_ms);
+    }
 
-    // Adafruit_ST77xx::displayInit 的第二轮硬件复位，不得与上一轮合并。
-    rst.write(true);
-    delay_ms(50);
-    rst.write(false);
-    delay_ms(50);
-    rst.write(true);
-    delay_ms(150);
-
-    // Adafruit_ST7789.cpp generic_RM690A0 原表；255 的延时按 displayInit 解释为 500 ms。
 #if PRODUCT_DISPLAY_BRIGHTNESS_FADE
     constexpr uint8_t initial_brightness = 0x00;
 #else
     constexpr uint8_t initial_brightness = 0xFF;
 #endif
-    static constexpr uint8_t commands[] = {
-        11,   0x01, 0x80, 150,  0xFE, 1,    0x01, 0x6A, 1,    0x21, 0xFE,
-        1,    0x00, 0xC4, 1,    0x80, 0x35, 1,    0x00, 0x51, 1,    initial_brightness,
-        0x3A, 1,    0x05, 0x20, 0,    0x11, 0x80, 255,  0x29, 0x80, 255,
-    };
-    const uint8_t* cursor = commands;
-    uint8_t remaining = *cursor++;
-    while (remaining--) {
-        const uint8_t command = *cursor++;
-        const uint8_t flags = *cursor++;
-        const uint8_t count = flags & 0x7FU;
-        sendCommand(command, cursor, count);
-        cursor += count;
-        if (flags & 0x80U) {
-            const uint16_t ms = *cursor++;
-            delay_ms(ms == 255 ? 500 : ms);
+    static constexpr Rm690a0Command commands[] = RM690A0_INIT_COMMANDS(initial_brightness);
+    for (const Rm690a0Command& item : commands) {
+        sendCommand(item.command, &item.value, item.count);
+        if (item.delay_ms != 0) {
+            delay_ms(item.delay_ms);
         }
     }
-    // Adafruit_ST7789::init(126,294) → setRotation(2)：MADCTL_RGB=0，colstart2/rowstart2=0。
-    const uint8_t madctl = 0x00;
-    sendCommand(0x36, &madctl, 1);
     return !spi.stalled();
 }
 

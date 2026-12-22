@@ -4,11 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "rm690a0_init.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum { RM_WIDTH = 126, RM_HEIGHT = 294 };
+enum { RM_WIDTH = RM690A0_WIDTH, RM_HEIGHT = RM690A0_HEIGHT };
 
 /* Synchronous callbacks return 0 or -1 with errno. Pixels are wire-order RGB565.
  * transfer holds hardware CS when keep_cs is true. A zero length releases CS.

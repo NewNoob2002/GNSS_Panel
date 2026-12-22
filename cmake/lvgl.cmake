@@ -1,5 +1,6 @@
 include_guard(GLOBAL)
 get_filename_component(_PROJECT_LVGL_ROOT "${CMAKE_CURRENT_LIST_DIR}/../External/lvgl" ABSOLUTE)
+set(_PROJECT_LVGL_CONF_DIR "${CMAKE_CURRENT_LIST_DIR}/lvgl")
 
 # Add upstream LVGL with a platform configuration and optional DEMOS.
 # 用法：project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])；每次配置只选择一个平台。
@@ -14,6 +15,8 @@ function(project_add_lvgl conf_path)
     endforeach()
     set(CONFIG_LV_BUILD_DEMOS ${LVGL_DEMOS} CACHE BOOL "Linux benchmark 演示" FORCE)
     add_subdirectory("${_PROJECT_LVGL_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/lvgl")
+    # 平台 lv_conf.h 包含此目录的 lv_conf_common.h。
+    target_include_directories(lvgl PUBLIC "${_PROJECT_LVGL_CONF_DIR}")
     # 应用和平台保持 v9 原生 API；LVGL 内部使用上游默认编译定义。
     target_compile_definitions(lvgl INTERFACE LV_DISABLE_API_MAPPING)
 endfunction()

@@ -27,13 +27,14 @@ Vendor/HC32/
   Display/                带屏产品入口（hc32::display）、显示协议表（hc32::display_protocol）、显示 HAL，以及 AppPlatform/（hc32::app_platform：DeviceManager 设备对象 + 初始化步骤）、Panel/（hc32::panel）、Lvgl/（hc32::lvgl_port）
   Products/<产品>/        product.cmake、product_config.h、产品专属源码
   cmake/portable.cmake    跨平台便携目标定义，供固件、模拟器与主机测试共享
+Vendor/Panel/             RM690A0 屏模组参数（尺寸、复位时序、初始化命令），HC32 与 Linux 面板驱动共用
 Vendor/Simulator/         唯一 PC SDL 模拟器：SIM_BACKEND=Board（默认，共享应用 + AppPlatform + 固件 HAL_Power.cpp）或 Demo（Linux 演示后端）；配置用自身 lv_conf.h，使用 portable.cmake 链接便携目标
 Vendor/Linux/Apps/Display/ RK3506 屏幕应用、Backends/Demo 演示后端与主机测试；配置用 config/lv_conf.h；独立逻辑应用位于相邻 Apps/Survey/
 ```
 
 构建组织遵循 [CMake 分层构建架构](build_architecture.md)。按阶段 3.3c 实施完整分层与解耦：`Frameworks/{DataBroker,DeviceManager,PageManager,ResourceManager}/CMakeLists.txt` 分别提供 `fw::databroker`、`fw::devicemanager`、`fw::pagemanager`、`fw::resourcemanager`；App 提供 `app::core`、`app::i18n`、`app::log`、`app::dialplate`、`app::ui`；编译选项统一通过 `proj::options` 提供；HC32 平台按 4.1–4.10 子层拆分并提供 `hc32::*` 别名。主机测试与模拟器通过 `Vendor/HC32/cmake/portable.cmake` 链接便携目标与替身接口，完全消除跨模块按路径编译源文件与全局包含路径。`tests/check_layers.py` 负责自动化分层架构校验。
 
-HC32、Simulator、Linux 与 `tests/` 共用 `cmake/lvgl.cmake` 的 `project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])`，通过 `LV_BUILD_CONF_PATH` 选择平台配置并原样添加上游目录。平台只链接 `lvgl::lvgl`，Linux benchmark 额外链接 `lvgl::demos`；不再手工收集 LVGL 或 demos 源文件。示例、ThorVG、安装、测试与依赖发现/下载开关统一关闭，`DEMOS` 仅由 `RK3506_LVGL_DEMO=ON` 启用。应用和平台继续使用 `LV_DISABLE_API_MAPPING`，HC32 debug 的 LVGL 继续使用 `-Os`。
+HC32、Simulator、Linux 与 `tests/` 共用 `cmake/lvgl.cmake` 的 `project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])`，通过 `LV_BUILD_CONF_PATH` 选择平台配置并原样添加上游目录。控件、字体与绘制格式由 `cmake/lvgl/lv_conf_common.h` 统一开关，各平台的 `lv_conf.h` 只定义内存、刷新周期、断言、日志与监控，再包含该文件；新增控件只改公共文件，三个平台同时生效。平台只链接 `lvgl::lvgl`，Linux benchmark 额外链接 `lvgl::demos`；不再手工收集 LVGL 或 demos 源文件。示例、ThorVG、安装、测试与依赖发现/下载开关统一关闭，`DEMOS` 仅由 `RK3506_LVGL_DEMO=ON` 启用。应用和平台继续使用 `LV_DISABLE_API_MAPPING`，HC32 debug 的 LVGL 继续使用 `-Os`。
 
 依赖只能自上而下：`Products` → `Display`/`Comm` → `Platform`/`Libraries`。`Vendor/HC32/Platform/` 不包含 LVGL 或 `App/` 头文件；为此做了以下解耦：
 

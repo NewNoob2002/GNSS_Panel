@@ -2,7 +2,7 @@
 
 ## Structure
 
-This is the unified SDL2 simulator (`Vendor/Simulator`) for the repository. It links the shared `../../App` CMake targets (`app_core`, `app_framework`, `app_ui`) and compiles LVGL from `../../External/lvgl` using `Vendor/Simulator/lv_conf.h`.
+This is the unified SDL2 simulator (`Vendor/Simulator`) for the repository. It links the shared `../../App` CMake targets (`app_core`, `app_framework`, `app_ui`) and compiles LVGL from `../../External/lvgl` using `Vendor/Simulator/lv_conf.h`. That file includes `cmake/lvgl/lv_conf_common.h`, so the simulator offers exactly the widgets and fonts the firmware has.
 
 It supports two backends selected by the `SIM_BACKEND` CMake cache variable:
 
