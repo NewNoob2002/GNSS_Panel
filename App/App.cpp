@@ -89,9 +89,9 @@ void App::on_key_at(Key key, bool pressed, std::uint64_t event_ms) {
         navigator_->input().on_key_at(key, pressed, event_ms);
 }
 
-void App::poll_keys(std::uint64_t now_ms) {
+void App::poll_keys(std::uint64_t now_ms, std::uint32_t forced_shutdown_elapsed_ms) {
     if (navigator_)
-        navigator_->input().poll_keys(now_ms);
+        navigator_->input().poll_keys(now_ms, forced_shutdown_elapsed_ms);
 }
 
 const char* App::current_page() const {

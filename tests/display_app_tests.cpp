@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include <HAL.h>
 #include <delay.h>
@@ -15,10 +16,13 @@
 #include "Charger.h"
 #include "HAL/Def/HAL_Board.h"
 #include "I18n.h"
+#include "KeyTiming.h"
 #include "SystemState.h"
 #include "UI/Common/PageStyle.h"
 #include "UI/Resource/ResourcePool.h"
+#include "UI/ShutdownHint.h"
 #include "hal_device_checks.h"
+#include "lvgl_private.h"
 void check_domain_devices();
 
 namespace {
@@ -27,6 +31,7 @@ constexpr int kHeight = 126;
 constexpr uint32_t kMinFreeBytes = 8U * 1024U; // 96 KB 池至少保留的余量
 uint32_t now = 0;
 bool power_key = false;
+bool function_key = false;
 int power_on_requests = 0;
 int pin_levels[32] = {};
 int reset_reason = RESET;
@@ -34,6 +39,7 @@ int standby_calls = 0, charger_power_on_calls = 0;
 uint8_t display_brightness = 255;
 bool probe_battery_gauge = true, probe_charger = true; // SystemLoading 重新探测 I2C 时的应答
 uint16_t draw_pixels[kWidth * 20];
+uint16_t frame[kWidth * kHeight];
 uint32_t peak_used = 0;
 size_t peak_nodes = 0, peak_service_timers = 0, peak_ui_timers = 0;
 constexpr size_t provider_count = 0
@@ -43,7 +49,13 @@ constexpr size_t provider_count = 0
     ;
 
 void
-flush(lv_display_t* driver, const lv_area_t*, uint8_t*) {
+flush(lv_display_t* driver, const lv_area_t* area, uint8_t* pixels) {
+    const auto* colors = reinterpret_cast<const uint16_t*>(pixels);
+    for (int y = area->y1; y <= area->y2; ++y) {
+        for (int x = area->x1; x <= area->x2; ++x) {
+            frame[y * kWidth + x] = *colors++;
+        }
+    }
     lv_display_flush_ready(driver);
 }
 
@@ -106,6 +118,62 @@ find_text(lv_obj_t* root, const char* text) {
         }
     }
     return nullptr;
+}
+
+lv_obj_t*
+shutdown_hint() {
+    return find_text(lv_layer_top(), i18n::text(i18n::TextId::ForcedShutdownHold));
+}
+
+int32_t
+hint_progress(lv_obj_t* label) {
+    assert(label);
+    auto* banner = lv_obj_get_parent(label);
+    auto* track = lv_obj_get_child(banner, 1);
+    assert(!lv_obj_is_clickable(banner) && !lv_obj_get_group(banner));
+    lv_obj_update_layout(banner);
+    return lv_obj_get_width(lv_obj_get_child(track, 0)) * 100 / lv_obj_get_width(track);
+}
+
+void
+check_hint_text(lv_obj_t* label) {
+    assert(label);
+    const auto* text = lv_label_get_text(label);
+    const auto* font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    for (uint32_t offset = 0; text[offset];) {
+        const auto codepoint = lv_text_encoded_next(text, &offset);
+        if (codepoint == '\n')
+            continue;
+        lv_font_glyph_dsc_t glyph{};
+        assert(lv_font_get_glyph_dsc(font, &glyph, codepoint, 0) && !glyph.is_placeholder);
+    }
+    lv_obj_update_layout(label);
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, lv_obj_get_style_text_letter_space(label, LV_PART_MAIN), 0,
+                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    assert(size.x <= lv_obj_get_width(label) && size.y <= lv_obj_get_height(label));
+    lv_area_t label_area, track_area;
+    lv_obj_get_coords(label, &label_area);
+    lv_obj_get_coords(lv_obj_get_sibling(label, 1), &track_area);
+    assert(label_area.y2 < track_area.y1 && label_area.x1 >= 0 && label_area.x2 < kWidth);
+}
+
+void
+capture_hint(lv_display_t* display, const char* output, const char* name) {
+    if (!output)
+        return;
+    lv_refr_now(display);
+    const auto path = std::string(output) + "/" + name + ".ppm";
+    auto* file = std::fopen(path.c_str(), "wb");
+    assert(file);
+    assert(std::fprintf(file, "P6\n%d %d\n255\n", kWidth, kHeight) > 0);
+    for (const auto pixel : frame) {
+        const unsigned char rgb[] = {static_cast<unsigned char>(((pixel >> 11) & 31) * 255 / 31),
+                                     static_cast<unsigned char>(((pixel >> 5) & 63) * 255 / 63),
+                                     static_cast<unsigned char>((pixel & 31) * 255 / 31)};
+        assert(std::fwrite(rgb, 1, sizeof(rgb), file) == sizeof(rgb));
+    }
+    assert(std::fclose(file) == 0);
 }
 
 lv_obj_t*
@@ -278,6 +346,78 @@ hal_enter_standby() {
     run(800);
     assert(on_page("Pages/Startup"));
 }
+void
+check_shutdown_hint_gestures(lv_display_t* display, const char* output) {
+    // 首页满 1 s 显示，松手在下一次物理采样立刻隐藏，且不把这次长按作为单击。
+    const auto* initial_focus = App_Get()->focused();
+    function_key = true;
+    run(1000);
+    assert(!shutdown_hint());
+    run(5);
+    assert(hint_progress(shutdown_hint()) == 0);
+    run(900);
+    assert(hint_progress(shutdown_hint()) > 50);
+    check_hint_text(shutdown_hint());
+    capture_hint(display, output, "shutdown-hint-en");
+    assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {i18n::Language::Russian}) == DataNode::RES_OK);
+    run(60);
+    check_hint_text(shutdown_hint());
+    capture_hint(display, output, "shutdown-hint-ru");
+    assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {i18n::Language::English}) == DataNode::RES_OK);
+    function_key = false;
+    run(5);
+    assert(!shutdown_hint());
+    run(400);
+    assert(on_page("Pages/Dialplate") && App_Get()->focused() == initial_focus);
+
+    // 在提示阈值前松手仍按普通单击处理。
+    function_key = true;
+    run(1000);
+    assert(!shutdown_hint());
+    function_key = false;
+    run(50);
+    assert(!shutdown_hint() && App_Get()->focused() != initial_focus);
+
+    // 推页动画跨过 1 s 门槛。按压起点来自 HAL，和被动画取消的页面手势无关。
+    function_key = true;
+    run(900);
+    assert(!shutdown_hint());
+    assert(App_Get()->show_page("Pages/WorkSettings"));
+    run(105);
+    assert(hint_progress(shutdown_hint()) == 0);
+    run(600);
+    assert(hint_progress(shutdown_hint()) == 40 && on_page("Pages/WorkSettings"));
+    function_key = false;
+    run(350);
+    assert(!shutdown_hint());
+
+    // 双击窗口内开始的第二击如已显示提示，松手既不切焦点也不返回。
+    const auto* work_focus = App_Get()->focused();
+    function_key = true;
+    run(40);
+    function_key = false;
+    run(45);
+    function_key = true;
+    run(1200);
+    assert(shutdown_hint() && App_Get()->focused() == work_focus);
+    function_key = false;
+    run(400);
+    assert(!shutdown_hint() && on_page("Pages/WorkSettings") && App_Get()->focused() == work_focus);
+
+    // 取消输入后反复读取仍然按住的电平，直至松手也不恢复提示或手势。
+    function_key = true;
+    run(1100);
+    assert(shutdown_hint());
+    App_Get()->cancel_input();
+    assert(!shutdown_hint());
+    run(100);
+    assert(!shutdown_hint());
+    function_key = false;
+    run(400);
+    assert(on_page("Pages/WorkSettings") && App_Get()->focused() == work_focus);
+    assert(App_Get()->back());
+    run(800);
+}
 } // namespace
 
 extern "C" uint32_t
@@ -288,7 +428,11 @@ millis(void) {
 /** 读取虚拟板上独立的 Power 键与主控供电电平。 */
 int
 gpio_read(gpio_pin_t pin) {
-    return pin == POWER_KEY_PIN ? (power_key ? GPIO_HIGH : GPIO_LOW) : pin_levels[pin];
+    if (pin == POWER_KEY_PIN)
+        return power_key ? GPIO_HIGH : GPIO_LOW;
+    if (pin == FUNCTION_KEY_PIN)
+        return function_key ? GPIO_LOW : GPIO_HIGH;
+    return pin_levels[pin];
 }
 
 /** 记录固件的输出电平写入。 */
@@ -330,6 +474,7 @@ HAL::Display_SetBrightness(uint8_t value) {
 void
 HAL::HAL_Update() {
     Power_PowerOffMonitor();
+    Key_Update();
 }
 
 /** Supply the virtual charger for real HAL power sequencing. */
@@ -349,22 +494,13 @@ __wrap__ZN3HAL15Power_RequestOnEv() {
 }
 
 bool
-HAL::Key_PowerPressed() {
-    return power_key;
-}
-
-bool
-HAL::Key_FunctionPressed() {
-    return false;
-}
-
-bool
 HAL::I2C_ProbeDevice(unsigned char address) {
     return address == 0x0B ? probe_battery_gauge : address == 0x5C && probe_charger;
 }
 
 int
-main() {
+main(int argc, char** argv) {
+    assert(argc <= 2);
     lv_init();
     lv_tick_set_cb(millis);
     lv_display_t* display = lv_display_create(kWidth, kHeight);
@@ -401,6 +537,7 @@ main() {
     }
     reset_system_info();
     HAL::Power_Init();
+    HAL::Key_Init();
     assert(gpio_read(POWER_CONTROL_PIN) == GPIO_LOW);
     // 冷启动：界面开始轮询时键已按下，进度必须从这次按压开始计。
     power_key = true;
@@ -748,12 +885,33 @@ main() {
     power_on_to_loading();
     run(4000);
     assert(on_page("Pages/SystemLoading"));
-    State::Power().Force_ShutDown = true;
-    // 单独验证 PowerDevice 收到强制关机事件时的页面；下一次 HAL 监控会立即完成强制断电。
-    run(800, false);
+    function_key = true;
+    run(2500);
+    assert(shutdown_hint() && !systemInfo.power.Force_ShutDown);
+    // 在独立 HAL 采样之前读取满进度，再检查真实 Key_Update 在同一时间戳提交关机。
+    now += 4;
+    HAL::Key_Update();
+    assert(HAL::Key_FunctionHeldMs(now) == HAL::kForcedShutdownHoldMs - 1 && !systemInfo.power.Force_ShutDown);
+    ++now;
+    App_Update();
+    assert(hint_progress(shutdown_hint()) == 100);
+    HAL::Key_Update();
+    assert(systemInfo.power.Force_ShutDown);
+    // 下一次电源监控会立即断电。先只刷新应用，验证关机通知覆盖屏幕上的长按提示。
+    run(400, false);
     assert(on_page("Pages/SaveConfig"));
     assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::SaveConfigPowerOffForced)));
+    assert(!shutdown_hint());
     hal_enter_standby();
+    assert(!shutdown_hint());
+    function_key = false;
+    run(50);
+    function_key = true;
+    run(1100);
+    assert(on_page("Pages/Startup") && shutdown_hint());
+    function_key = false;
+    run(5);
+    assert(!shutdown_hint());
     State::Host().online = true;
 
     // 模拟软件复位重建应用：HAL 立即保持主控供电，PowerDevice 无需 Startup 请求即可切到加载页。
@@ -772,6 +930,8 @@ main() {
     run(7500);
     assert(on_page("Pages/Dialplate") && power_on_requests == before_reset);
 
+    check_shutdown_hint_gestures(display, argv[1]);
+
     std::printf("%s: DataNode peak %zu (providers %zu, DataBroker capacity %zu)\n", PRODUCT_NAME, peak_nodes,
                 provider_count, DataBroker::MaxNodes);
     std::printf("%s: timer peaks service %zu / %zu, LVGL %zu\n", PRODUCT_NAME, peak_service_timers,
@@ -780,5 +940,31 @@ main() {
                 static_cast<unsigned long>(peak_used), static_cast<unsigned long>(LV_MEM_SIZE),
                 static_cast<unsigned long>(LV_MEM_SIZE - peak_used));
     assert(peak_used + kMinFreeBytes <= LV_MEM_SIZE);
+
+    // 刻意压缩 LVGL 连续余量，验证可选提示退化时 HAL 仍独立触发。
+    App_Deinit();
+    lv_mem_monitor_t memory;
+    lv_mem_monitor(&memory);
+    assert(memory.free_biggest_size > 1024);
+    void* reservations[32];
+    size_t count = 0;
+    while (memory.free_biggest_size > 1024) {
+        assert(count < sizeof(reservations) / sizeof(reservations[0]));
+        reservations[count] = lv_malloc(memory.free_biggest_size - 512);
+        assert(reservations[count]);
+        ++count;
+        lv_mem_monitor(&memory);
+    }
+    page::ShutdownHint omitted;
+    omitted.create(HAL::kForcedShutdownHoldMs);
+    assert(!omitted.available());
+    assert(!systemInfo.power.Force_ShutDown);
+    function_key = true;
+    HAL::Key_Update();
+    now += HAL::kForcedShutdownHoldMs;
+    HAL::Key_Update();
+    assert(systemInfo.power.Force_ShutDown);
+    while (count)
+        lv_free(reservations[--count]);
     return 0;
 }

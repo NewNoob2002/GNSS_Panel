@@ -14,8 +14,13 @@ void Power_PowerOffMonitor();
 bool Power_ShutdownSoftReset();
 const char* Power_GetPowerOffCause();
 void Power_Shutdown(bool completed);
+void Key_Init();
+void Key_Update();
+void Key_ProductInit();
+void Key_ProductUpdate();
 bool Key_PowerPressed();
 bool Key_FunctionPressed();
+uint32_t Key_FunctionHeldMs(uint32_t now);
 bool I2C_ProbeDevice(unsigned char address);
 void Display_SetBrightness(uint8_t value);
 } // namespace HAL

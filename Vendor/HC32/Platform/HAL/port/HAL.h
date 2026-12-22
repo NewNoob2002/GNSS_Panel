@@ -43,6 +43,8 @@ void Key_ProductUpdate();
 // 带屏产品两键的当前电平（已按有效电平归一化），共享应用按 RK3506 两键语义解释。
 bool Key_PowerPressed();
 bool Key_FunctionPressed();
+/* 读取强制关机计时器的已按住时长，now 使用 millis() 时基。 */
+uint32_t Key_FunctionHeldMs(uint32_t now);
 /* LED */
 void Led_Update();
 /* Dispaly */

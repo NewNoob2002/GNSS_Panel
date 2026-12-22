@@ -31,6 +31,7 @@ main() {
     }
     const auto caps = hal_test::read<hal::BoardState>(hal::names::Board).capabilities;
     assert(caps.simulated && caps.reboot_available && !caps.wifi_available && caps.star_map && caps.record_settings);
+    assert(caps.forced_shutdown_hold_ms == 0);
     assert(hal_test::read<hal::GNSSState>(hal::names::GNSS).fix == hal::FixStatus::Single);
     for (hal::WorkTarget target : {hal::WorkTarget::Rover, hal::WorkTarget::Base, hal::WorkTarget::Ntrip}) {
         for (unsigned protocol = 0; protocol < hal::kRadioProtocolCount; ++protocol) {

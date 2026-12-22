@@ -138,6 +138,7 @@ XBase 的差异取自其分支相对分叉点的产品级改动（无星图/过�
 
 - X1 开机长按由共用电源监控处理（原始键电平 2 s，与 Boot 仓库 X1 契约一致；带屏产品改由 Startup 的 2 s 长按请求）；旧版因 MultiButton 10 ms 调用 5 ms 节拍，实际约 4 s。
 - 功能键按住 2.5 s 强制关机，三个产品共用 `Vendor/HC32/Platform/HAL/HAL_Key.cpp`（`HoldTimer`，与旧 X1Pro ButtonEvent 500 ms + 10×200 ms 一致）；旧版 X1 计数用 `LONG_PRESS_START`，实际无法触发，已修正。
+- 带屏产品经 `BoardState.capabilities → dp::Version` 提供 HAL 规定的长按时限，AppPlatform 读取同一个 HAL 计时器的已按住时长。全局提示作为只读反馈，HAL 独立提交强制关机请求。
 - 电量补偿参数从旧地址 `0x7A000`（Boot V2 元数据 A）改到 App 参数扇区 `0x7E000`，只写首字，读出值不在 0..9 时视为未保存。旧设备上已保存的补偿值不会迁移；Boot 仓库的 X1 App 在该扇区使用不同的记录格式，两者交替烧录时补偿值会失效。
 - 补偿差值 ≥ 10 时不采用（旧版写入 RAM 但不保存）。
 - 擦除参数扇区时总线保持约 18 ms，期间中断暂停。

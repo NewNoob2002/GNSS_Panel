@@ -23,6 +23,7 @@ const char* const texts[] = {
     "Перезапуск",
     "Назад: отмена",
     "Не отключайте питание",
+    "Удерживайте для\nпринудительного выключения",
     "XYZ\nRinex",
     "бескон.\n15мин\n1час\n2час\n4час\n24час",
     "TRIMTALK\nTRIMMK3\nTT450S\nTRANSEOT\nSOUTH\nHUACE\nSATEL\nCSS",

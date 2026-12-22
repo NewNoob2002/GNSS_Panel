@@ -174,6 +174,7 @@ inline void equality() {
     field(caps, &hal::Capabilities::simulated, true); field(caps, &hal::Capabilities::reboot_available, true);
     field(caps, &hal::Capabilities::wifi_available, true); field(caps, &hal::Capabilities::star_map, true);
     field(caps, &hal::Capabilities::record_settings, true);
+    field(caps, &hal::Capabilities::forced_shutdown_hold_ms, uint16_t{2500});
     hal::BoardState board;
     auto fw = board.firmware; fw[14] = 'x'; field(board, &hal::BoardState::firmware, fw);
     field(board, &hal::BoardState::hardware, fw); auto build = board.build; build[22] = 'x';

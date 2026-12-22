@@ -6,9 +6,11 @@ namespace hal {
 /** @brief 产品能力；均为应用线程读取的固定平台属性。 */
 struct Capabilities {
     bool simulated = false, reboot_available = false, wifi_available = false, star_map = false, record_settings = false;
+    uint16_t forced_shutdown_hold_ms = 0; ///< 0 表示平台没有 Function 长按强制关机。
     bool operator==(const Capabilities& v) const {
         return simulated == v.simulated && reboot_available == v.reboot_available && wifi_available == v.wifi_available
-            && star_map == v.star_map && record_settings == v.record_settings;
+            && star_map == v.star_map && record_settings == v.record_settings
+            && forced_shutdown_hold_ms == v.forced_shutdown_hold_ms;
     }
     bool operator!=(const Capabilities& v) const { return !(*this == v); }
 };

@@ -441,6 +441,15 @@ int main() {
         assert(on_page("Pages/Startup"));
         assert(!hal_test::snapshot<dp::Version>().capabilities.simulated && !find_text(lv_screen_active(), "DEMO"));
 
+        // 无强制关机能力的 RK3506 路径，即使注入完整的已按住时长也不创建提示。
+        assert(hal_test::snapshot<dp::Version>().capabilities.forced_shutdown_hold_ms == 0);
+        app.on_key(App::Key::Function, true);
+        sample_keys(2600);
+        app.poll_keys(lv_tick_get(), 2500);
+        assert(!find_text(lv_layer_top(), i18n::text(i18n::TextId::ForcedShutdownHold)));
+        app.on_key(App::Key::Function, false);
+        sample_keys(300);
+
         // Cold boot: the Power key that powered the board is already held when the UI starts polling. Startup's
         // hold must still count from it (gesture cancellation only stops it from becoming a click).
         app.on_key(App::Key::Power, true);

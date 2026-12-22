@@ -12,6 +12,7 @@ HC32、RK3506 显示应用（`Vendor/Linux/Apps/Display`）和 SDL 模拟器（`
 - `Service/i18n/` 保留 TextId 枚举和编译期语言表；`Utils/` 保存定点格式化、ButtonGesture、日志和动画工具。
 - `UI/<页面>/`、`UI/StatusBar/`、`UI/BatteryWarning/` 使用 Page/Model/View；`UI/Common/` 保存 Model、样式与请求反馈，`UI/Resource/` 保存静态资源。`UI/_Template/` 编入 Linux 主机测试但不注册。
 - `UI/AppFactory` 按 `PageList.inc` 顺序安装九个路由页；StarMap 按 Version 节点的能力过滤。清单同时生成 PageId，外部路由保持 `Pages/<页面>`。
+- `UI/ShutdownHint` 由 InputRouter 管理，按 Version 的强制关机能力创建屏幕顶层提示。输入轮询传入平台的已按住时长，页面手势取消和切页可以独立进行。
 
 ## 构建边界
 
