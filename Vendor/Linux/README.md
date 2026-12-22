@@ -1,11 +1,6 @@
 # Linux 应用
 
-`Vendor/Linux/CMakeLists.txt` 编排两个互不依赖的应用，默认都构建：
-
-| 应用 | 开关 | 说明 |
-| --- | --- | --- |
-| [`Apps/Display/`](docs/DISPLAY.md) | `LINUX_APP_DISPLAY` | RK3506 屏幕应用 `display_app`：驱动 RM690A0、读取按键、运行共享 `App/`。目前使用演示数据 |
-| [`Apps/Survey/`](Apps/Survey/README.md) | `LINUX_APP_SURVEY` | 占位程序，只打印启动信息 |
+[`Apps/Display/`](docs/DISPLAY.md) 是 RK3506 屏幕应用 `display_app`：驱动 RM690A0、读取按键、运行共享 `App/`，目前使用演示数据。
 
 本项目在 RK3506 上只负责显示和按键；GNSS、网络等业务由其他程序实现，数据接口待业务侧确定，见[决策 7](../../docs/decisions.md#7-rk3506-上本项目只负责显示和按键2026-12-22)。
 

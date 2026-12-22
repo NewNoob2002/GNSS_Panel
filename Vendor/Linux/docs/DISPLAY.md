@@ -22,7 +22,7 @@
 目标为 ARM32 硬浮点，板端 glibc 2.38。使用 SDK 的 Buildroot 工具链时：
 
 ```sh
-cmake -S Vendor/Linux -B build/rk3506 -DCMAKE_BUILD_TYPE=Release -DLINUX_APP_SURVEY=OFF \
+cmake -S Vendor/Linux -B build/rk3506 -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE=<SDK>/buildroot/output/alientek_rk3506/host/share/buildroot/toolchainfile.cmake
 cmake --build build/rk3506 -j
 ```
