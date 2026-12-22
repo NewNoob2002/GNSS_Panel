@@ -90,7 +90,7 @@ App_Update() {
     }
     const uint32_t now = now_ms();
 #if !defined(LVGL_SIMULATOR)
-    // 两键电平按 RK3506 语义处理（Function 单击下一项/双击返回，Power 单击选择/双击提交/长按开机）。
+    // 两键电平按 RK3506 语义处理（Function 单击下一项/双击返回，Power 单击选择/长按开机）。
     app->on_key(App::Key::Power, HAL::Key_PowerPressed());
     app->on_key(App::Key::Function, HAL::Key_FunctionPressed());
     app->poll_keys(now);

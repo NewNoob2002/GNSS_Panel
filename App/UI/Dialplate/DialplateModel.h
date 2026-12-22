@@ -11,6 +11,8 @@ namespace page {
 struct DialplateState {
     bool satellites_valid = false;
     unsigned satellites_used = 0, satellites_tracked = 0;
+    hal::FixStatus fix{};
+    bool simulated = false;
     bool work_valid = false, radio_on = false;
     hal::WorkMode work_mode{};
     bool record_valid = false, recording = false;

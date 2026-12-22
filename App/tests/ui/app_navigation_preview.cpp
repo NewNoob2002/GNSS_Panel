@@ -125,12 +125,12 @@ int main(int argc, char** argv) {
     assert(gesture.sample(true, 10) == Action::None);
     assert(gesture.sample(true, 35) == Action::None);
     assert(gesture.sample(false, 60) == Action::None);
-    assert(gesture.sample(false, 85) == Action::None);
-    assert(gesture.sample(false, 336) == Action::Single);
+    assert(gesture.sample(false, 85) == Action::Single);
+    assert(gesture.sample(false, 336) == Action::None);
     assert(gesture.sample(true, 400) == Action::None);
     assert(gesture.sample(true, 425) == Action::None);
     assert(gesture.sample(false, 445) == Action::None);
-    assert(gesture.sample(false, 470) == Action::None);
+    assert(gesture.sample(false, 470) == Action::Single);
     assert(gesture.sample(true, 500) == Action::None);
     assert(gesture.sample(true, 525) == Action::None);
     assert(gesture.sample(false, 550) == Action::None);
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
     boundary.sample(true, 1000);
     boundary.sample(true, 1020);
     boundary.sample(false, 1040);
-    boundary.sample(false, 1060);
+    assert(boundary.sample(false, 1060) == Action::Single);
     assert(boundary.sample(true, 1305) == Action::None); // Press within 250ms, debounce past deadline.
     assert(boundary.sample(true, 1325) == Action::None);
     boundary.sample(false, 1340);
@@ -456,16 +456,21 @@ int main(int argc, char** argv) {
                     if (record) {
                         app.on_input(Input::PreviousFocus);
                         assert(find_label(app.focused(), i18n::text(i18n::TextId::StartupStart)));
-                        // 开始与停止一致：单击即切换，双击（Commit）同样有效。
+                        // 开始与停止一致：单击即切换，直接 Commit 同样有效。
                         app.on_input(Input::Confirm);
                         assert(hal_test::snapshot<dp::Recorder>().recording);
                         assert(find_label(lv_screen_active(), i18n::text(i18n::TextId::RequestReceived)));
                         assert(lv_group_get_obj_count(lv_group_get_default()) == 2);
+                        app.on_input(Input::Confirm); // 同步后端没有等待状态：紧接着的第二击不得立即停止。
+                        assert(hal_test::snapshot<dp::Recorder>().recording);
+                        advance(420);
                         app.on_input(Input::Confirm);
                         assert(!hal_test::snapshot<dp::Recorder>().recording);
                         assert(lv_group_get_obj_count(lv_group_get_default()) == 4);
+                        advance(420);
                         app.on_input(Input::Commit);
                         assert(hal_test::snapshot<dp::Recorder>().recording);
+                        advance(420);
                         app.on_input(Input::Commit);
                         assert(!hal_test::snapshot<dp::Recorder>().recording);
                     }

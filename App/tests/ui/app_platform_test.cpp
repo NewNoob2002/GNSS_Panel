@@ -241,6 +241,157 @@ wifi(bool on, bool pending) {
     DataProc_RunLoop();
     return true;
 }
+/** 一次板级按键：按 40 ms、松 50 ms；50 ms 只够去抖（20 ms）和一个导航节拍（20 ms），等双击窗口的实现会失败。 */
+void tap(App::Key key) {
+    active->on_key(key, true);
+    sample_keys(40);
+    active->on_key(key, false);
+    sample_keys(50);
+}
+/** 两键响应：单击不等双击窗口、首页连按不丢步、习惯性双击 Power 不误触新焦点或新页面。从首页开始并回到首页。 */
+void key_response(fixture::State& device) {
+    using Key = App::Key;
+    auto* group = lv_group_get_default();
+    const auto home_entry = [&](unsigned index) {
+        auto* target = lv_group_get_obj_by_index(group, index);
+        for (unsigned i = 0; i < 5 && active->focused() != target; ++i)
+            tap(Key::Function);
+        assert(active->focused() == target && on_page("Pages/Dialplate"));
+        sample_keys(500);
+    };
+    const auto requests = device_requests;
+    sample_keys(500);
+
+    // 首页：单击立即切焦点；快速连按每次都前进，五次回到原处。
+    auto* origin = active->focused();
+    const auto count = lv_group_get_obj_count(group);
+    assert(on_page("Pages/Dialplate") && count >= 4);
+    tap(Key::Function);
+    assert(active->focused() != origin);
+    for (unsigned i = 1; i < count; ++i)
+        tap(Key::Function);
+    assert(active->focused() == origin && on_page("Pages/Dialplate"));
+
+    // 首页双击 Power 进入记录页：默认焦点就是“开始”，第二击不得启动录制。
+    home_entry(1);
+    tap(Key::Power);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/RecordConfig") && focus_text(i18n::text(i18n::TextId::StartupStart)));
+    assert(device_requests == requests);
+
+    // 记录页双击“开始”：只发一次；等待期间焦点移到返回，第二击不得离页。
+    tap(Key::Power);
+    assert(device_requests == requests + 1 && record_requests.back().action == hal::RecordAction::Start);
+    tap(Key::Power);
+    sample_keys(500);
+    assert(device_requests == requests + 1 && on_page("Pages/RecordConfig"));
+    device.recorder.recording = device.recorder.reported_recording = true;
+    assert(set_device(device));
+    sample_keys(100);
+    choose(i18n::TextId::Stop);
+    tap(Key::Power);
+    assert(device_requests == requests + 2 && record_requests.back().action == hal::RecordAction::Stop);
+    device.recorder.recording = device.recorder.reported_recording = false;
+    assert(set_device(device));
+    sample_keys(500);
+
+    // 子页面：慢速两次单击只切焦点；双击只返回，全程不切焦点。
+    tap(Key::Function);
+    sample_keys(300);
+    tap(Key::Function);
+    sample_keys(300);
+    assert(on_page("Pages/RecordConfig"));
+    auto* before_back = active->focused();
+    tap(Key::Function);
+    assert(on_page("Pages/RecordConfig") && active->focused() == before_back);
+    active->on_key(Key::Function, true);
+    for (unsigned i = 0; i < 10; ++i) { // 第二击按得久，松手时已超出双击窗口，仍不得先切焦点。
+        sample_keys(30);
+        assert(on_page("Pages/RecordConfig") && active->focused() == before_back);
+    }
+    active->on_key(Key::Function, false);
+    sample_keys(1000);
+    assert(on_page("Pages/Dialplate") && device_requests == requests + 2);
+
+    // 工作页：同一控件快速连点逐次生效；中间夹一次 Power 的两次 Function 不是双击。
+    home_entry(0);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/WorkSettings"));
+    auto* preset = active->focused();
+    tap(Key::Function);
+    assert(active->focused() == preset); // 等待双击窗口。
+    sample_keys(300);
+    assert(active->focused() != preset);
+    sample_keys(200);
+    for (unsigned i = 1; i <= 3; ++i) {
+        tap(Key::Power);
+        char protocol[64];
+        i18n::option_text(i18n::TextId::WorkRadioProtocolOptions,
+                          (device.work.protocol + i) % hal::kRadioProtocolCount, protocol, sizeof(protocol));
+        assert(focus_text(protocol));
+    }
+    sample_keys(500);
+    tap(Key::Function);
+    tap(Key::Power);
+    tap(Key::Function);
+    sample_keys(500);
+    assert(on_page("Pages/WorkSettings") && focus_text(i18n::text(i18n::TextId::Apply)));
+
+    // 按住 Power：信道 0.5 s 后每 0.2 s 切一项，松手不再多切；短于 0.5 s 仍是一次单击。
+    choose(i18n::TextId::Apply);
+    active->on_input(App::InputAction::PreviousFocus);
+    sample_keys(500);
+    const auto channel = [&](unsigned steps) {
+        char value[64];
+        i18n::option_text(i18n::TextId::WorkRadioChannelOptions,
+                          (device.work.channel + steps) % hal::kRadioChannelCount, value, sizeof(value));
+        return focus_text(value) != nullptr;
+    };
+    const auto hold = [](unsigned ms) {
+        active->on_key(Key::Power, true);
+        sample_keys(ms);
+        active->on_key(Key::Power, false);
+        sample_keys(300);
+    };
+    // 前面夹在两次 Function 之间的 Power 已切过一次信道。
+    assert(channel(1));
+    hold(400);
+    assert(channel(2));
+    hold(1000); // 去抖后约 500、700、900 ms 各一次。
+    assert(channel(5));
+    // 按住途中换焦点：停止连发，松手也不作用于新焦点。
+    active->on_key(Key::Power, true);
+    sample_keys(600);
+    assert(channel(6));
+    active->on_key(Key::Function, true);
+    sample_keys(40);
+    active->on_key(Key::Function, false);
+    sample_keys(1000);
+    assert(focus_text(i18n::text(i18n::TextId::Apply)));
+    active->on_key(Key::Power, false);
+    sample_keys(300);
+    assert(device_requests == requests + 2);
+    // 其他控件不连发：按住“返回”不会提前触发；取消输入后松手也不触发。
+    tap(Key::Function);
+    active->on_key(Key::Power, true);
+    sample_keys(1500);
+    assert(on_page("Pages/WorkSettings"));
+    active->cancel_input();
+    sample_keys(300);
+    assert(on_page("Pages/WorkSettings"));
+    choose(i18n::TextId::Apply);
+    sample_keys(300);
+
+    // 双击“返回”按钮：回到首页后第二击不得再次进入。
+    tap(Key::Function);
+    sample_keys(500);
+    tap(Key::Power);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/Dialplate") && device_requests == requests + 2);
+}
 } // namespace
 
 int main() {
@@ -366,14 +517,23 @@ int main() {
         assert(app.show_page("Pages/WorkSettings"));
         advance(500);
         assert(focus_text(i18n::text(i18n::TextId::RadioBase)));
+        const auto unapplied = [] {
+            return find_text(lv_screen_active(), i18n::text(i18n::TextId::WorkUnapplied)) != nullptr;
+        };
+        assert(!unapplied());
+        for (unsigned i = 0; i < 3; ++i) { // 循环一圈回到原预设，提示随之消失。
+            app.on_input(App::InputAction::Confirm);
+            assert(unapplied() == (i < 2));
+        }
         app.on_input(App::InputAction::Confirm); // Base -> Network base
+        assert(unapplied());
         assert(device_requests == 0 && find_text(lv_screen_active(), i18n::text(i18n::TextId::NetworkBase)));
         assert(lv_group_get_obj_count(lv_group_get_default()) == 3); // Preset, Apply, Back.
         choose(i18n::TextId::Apply);
         app.on_input(App::InputAction::Confirm);
         assert(on_page("Pages/WorkSettings") && device_requests == 1);
         assert(work_requests.back().target == hal::WorkTarget::Ntrip);
-        assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)));
+        assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)) && !unapplied());
         auto* work_dot = activity(lv_screen_active());
         assert(work_dot);
         const auto initial_opacity = lv_obj_get_style_bg_opa(work_dot, LV_PART_MAIN);
@@ -404,10 +564,25 @@ int main() {
         assert(set_device(device));
         assert(app.show_page("Pages/WorkSettings"));
         advance(500);
+        app.on_input(App::InputAction::NextFocus); // 协议
+        app.on_input(App::InputAction::NextFocus); // 信道
+        app.on_input(App::InputAction::Confirm);
+        assert(unapplied());
         choose(i18n::TextId::Apply);
         reject_device = true;
         app.on_input(App::InputAction::Confirm);
         assert(device_requests == 1 && find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestRejected)));
+        // 拒绝后基准不变：协议循环一圈清掉反馈后，信道的修改仍提示未应用；改回原信道才消失。
+        app.on_input(App::InputAction::PreviousFocus);
+        app.on_input(App::InputAction::PreviousFocus);
+        for (unsigned i = 0; i < hal::kRadioProtocolCount; ++i)
+            app.on_input(App::InputAction::Confirm);
+        assert(unapplied());
+        app.on_input(App::InputAction::NextFocus);
+        for (unsigned i = 1; i < hal::kRadioChannelCount; ++i)
+            app.on_input(App::InputAction::Confirm);
+        assert(!unapplied());
+        choose(i18n::TextId::Apply);
         reject_device = false;
         app.on_input(App::InputAction::Confirm);
         assert(device_requests == 2 && work_requests.back().protocol == 3 && work_requests.back().channel == 5);
@@ -417,7 +592,7 @@ int main() {
         assert(app.back());
         advance(500);
 
-        // 固定参数只读；单击即开始/停止（双击同样有效），等待期间禁止重复请求。
+        // 固定参数只读；单击即开始/停止（Commit 同样有效），等待期间禁止重复请求。
         assert(app.show_page("Pages/RecordConfig"));
         advance(500);
         assert(focus_text(i18n::text(i18n::TextId::StartupStart)));
@@ -431,7 +606,7 @@ int main() {
         assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)));
         auto* record_dot = activity(lv_screen_active());
         assert(record_dot);
-        app.on_input(App::InputAction::Commit); // 等待期间按钮禁用、焦点在返回；双击也不会重复发送。
+        app.on_input(App::InputAction::Commit); // 等待期间按钮禁用、焦点在返回；Commit 也不会重复发送。
         assert(device_requests == 3);
         advance(15500);
         assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestTimeout)));
@@ -448,6 +623,8 @@ int main() {
         assert(app.back());
         advance(500);
         assert(on_page("Pages/Dialplate"));
+
+        key_response(device);
 
         // Wi-Fi: pending ("...") until the platform reports the applied state.
         assert(app.show_page("Pages/SystemDash"));
@@ -527,7 +704,7 @@ int main() {
         assert(find_text(app.focused(), i18n::text(i18n::TextId::ShutdownAction)));
         assert(!find_text(lv_screen_active(), i18n::text(i18n::TextId::RebootAction)));
         assert(lv_group_get_obj_count(lv_group_get_default()) == 1);
-        app.on_input(App::InputAction::Commit); // Double-click no longer confirms anything.
+        app.on_input(App::InputAction::Commit); // Commit does not confirm anything here.
         advance(100);
         assert(on_page("Pages/SystemDash") && !hal_test::snapshot<dp::Power>().pending);
         assert(find_text(app.focused(), i18n::text(i18n::TextId::ShutdownAction)));

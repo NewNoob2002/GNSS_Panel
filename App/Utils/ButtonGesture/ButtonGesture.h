@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
 
-/** Single/double clicks are exclusive. Poll with monotonic milliseconds, on the LVGL thread. */
+/** 松手去抖后立即给出 Single，不等待双击窗口；窗口内按下的第二击松手时给出 Double（即一次双击 = Single + Double），
+ * 第三击重新从 Single 开始。使用单调毫秒，在 LVGL 线程采样。
+ */
 class ButtonGesture {
   public:
     enum class Action { None, Single, Double };

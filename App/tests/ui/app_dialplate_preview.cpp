@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include "UI/Dialplate/DialplateView.h"
+#include "lvgl_private.h"
 #include "UI/Resource/ResourcePool.h"
 #include "UI/Common/PageStyle.h"
 
@@ -26,23 +27,6 @@ static void advance(unsigned ms) {
     for (unsigned elapsed = 0; elapsed < ms; elapsed += 10) {
         lv_tick_inc(10);
         lv_timer_handler();
-    }
-}
-
-static void check_count(NumberFlow* number, unsigned value) {
-    auto* cont = number->get_cont();
-    assert(lv_obj_get_child_count(cont) == 3);
-    const unsigned digits = value >= 100 ? 3 : value >= 10 ? 2 : 1;
-    const auto* font = lv_obj_get_style_text_font(lv_obj_get_child(lv_obj_get_child(cont, 2), 0), LV_PART_MAIN);
-    assert(lv_obj_get_width(cont) == static_cast<int>(digits * lv_font_get_glyph_width(font, '0', '\0')));
-    unsigned divisor = 100;
-    for (int digit = 0; digit < 3; ++digit, divisor /= 10) {
-        auto* cell = lv_obj_get_child(cont, digit);
-        auto* strip = lv_obj_get_child(cell, 0);
-        const auto* font = lv_obj_get_style_text_font(strip, LV_PART_MAIN);
-        assert(lv_obj_is_hidden(cell) == (digit < 2 && value < divisor));
-        assert(lv_obj_get_y(strip) == -static_cast<int>(value / divisor % 10) * font->line_height
-               || lv_obj_is_hidden(cell));
     }
 }
 
@@ -84,9 +68,9 @@ int main(int argc, char** argv) {
     assert(display);
 
     resource_pool::init();
-    assert(resource_pool::get_image("ui_settings") && resource_pool::get_image("ui_satellite_large"));
+    assert(resource_pool::get_image("ui_settings") && resource_pool::get_image("ui_satellite"));
     assert(!resource_pool::get_image("settings")); // 旧位图已由生成的 ui_* 图标替代并移除。
-    assert(resource_pool::get_font("rajdhaniBold_40") && resource_pool::get_font("oswaldBold_12"));
+    assert(resource_pool::get_font("oswaldBold_30") && resource_pool::get_font("oswaldBold_12"));
     page::DialplateView view{};
     view.create(lv_screen_active());
     assert(view.widgets().top_info.cont && view.widgets().btn_cont.btn_map && view.widgets().btn_cont.btn_rec);
@@ -136,49 +120,70 @@ int main(int argc, char** argv) {
     }
     lv_group_delete(group);
     const auto& top = view.widgets().top_info;
-    auto* used = top.satellite_used->get_cont();
-    auto* tracked = top.satellite_tracked->get_cont();
-    assert(lv_obj_is_hidden(used) && lv_obj_is_hidden(tracked));
-    assert(!lv_obj_is_hidden(top.satellite_missing));
+    assert(std::strcmp(lv_label_get_text(top.satellite_label), "--/--") == 0);
     page::DialplateState device{};
     device.satellites_valid = true;
     const struct {
         unsigned used, tracked;
-    } counts[] = {{0, 0}, {9, 14}, {18, 26}, {10, 100}, {99, 255}, {100, 9}, {255, 255}, {999, 999}, {9, 1}};
+    } counts[] = {{0, 0}, {9, 14}, {18, 26}, {10, 100}, {999, 999}};
     for (const auto& count : counts) {
         device.satellites_used = count.used;
         device.satellites_tracked = count.tracked;
         view.update(device);
-        advance(400);
-        check_count(top.satellite_used, count.used);
-        check_count(top.satellite_tracked, count.tracked);
-        assert(object_coords(used).x1 > object_coords(top.icon_satellite).x2);
-        assert(object_coords(used).x2 < object_coords(top.satellite_separator).x1);
-        assert(object_coords(top.satellite_separator).x2 < object_coords(tracked).x1);
-        assert(object_coords(tracked).x2 < object_coords(top.radio_card).x1);
-        assert(object_coords(used).y2 == object_coords(tracked).y2);
-        const auto* separator_font = lv_obj_get_style_text_font(top.satellite_separator, LV_PART_MAIN);
-        assert(object_coords(top.satellite_separator).y2 - separator_font->base_line == object_coords(used).y2);
-        assert(object_coords(used).y2 < object_coords(top.cont).y2);
-        assert(object_coords(used).y1 - object_coords(top.cont).y1 >= 10);
-        assert(object_coords(top.satellite_separator).x1 - object_coords(used).x2 == 3);
-        assert(object_coords(tracked).x1 - object_coords(top.satellite_separator).x2 == 3);
-        auto* row = lv_obj_get_parent(used);
-        const auto left_space = object_coords(used).x1 - object_coords(row).x1;
-        const auto right_space = object_coords(row).x2 - object_coords(tracked).x2;
-        assert(left_space >= 0 && right_space >= 0 && left_space - right_space >= -1 && left_space - right_space <= 1);
+        lv_obj_update_layout(top.cont);
+        char expected[24];
+        std::snprintf(expected, sizeof(expected), "%u/%u", count.used, count.tracked);
+        assert(std::strcmp(lv_label_get_text(top.satellite_label), expected) == 0);
+        const auto card = object_coords(top.icon_satellite), text = object_coords(top.satellite_label);
+        assert(text.x1 > card.x1 && text.x2 < card.x2 && text.y2 < card.y2);
+        assert(card.x2 < object_coords(top.radio_card).x1);
     }
-    for (unsigned i = 0; i < lv_obj_get_child_count(top.cont); ++i) {
-        auto* child = lv_obj_get_child(top.cont, static_cast<int32_t>(i));
-        if (lv_obj_check_type(child, &lv_label_class)) {
-            assert(std::strcmp(lv_label_get_text(child), "USED") != 0);
-            assert(std::strcmp(lv_label_get_text(child), "TRK") != 0);
+    // 定位状态：两种语言下文案不越界、字形齐全，颜色与段数对应，基准站和演示不显示质量条。
+    const struct {
+        hal::FixStatus fix;
+        hal::WorkMode mode;
+        bool simulated;
+        lv_color_t color;
+        int level;
+    } looks[] = {{hal::FixStatus::None, hal::WorkMode::Rover, false, page::style::kDanger, 0},
+                 {hal::FixStatus::Single, hal::WorkMode::Rover, false, page::style::kHighlight, 1},
+                 {hal::FixStatus::Float, hal::WorkMode::Rover, false, page::style::kHighlight, 2},
+                 {hal::FixStatus::Fixed, hal::WorkMode::Rover, false, page::style::kSuccess, 3},
+                 {hal::FixStatus::Fixed, hal::WorkMode::Base, false, page::style::kInfo, -1},
+                 {hal::FixStatus::Fixed, hal::WorkMode::Rover, true, page::style::kDanger, -1}};
+    for (auto language : {i18n::Language::Russian, i18n::Language::English}) {
+        i18n::set_language(language);
+        for (const auto& look : looks) {
+            device.fix = look.fix;
+            device.work_mode = look.mode;
+            device.simulated = look.simulated;
+            view.update(device);
+            lv_obj_update_layout(top.cont);
+            const char* text = lv_label_get_text(top.position_label);
+            const auto* font = lv_obj_get_style_text_font(top.position_label, LV_PART_MAIN);
+            for (uint32_t i = 0; text[i];) {
+                lv_font_glyph_dsc_t glyph{};
+                assert(lv_font_get_glyph_dsc(font, &glyph, lv_text_encoded_next(text, &i), 0) && !glyph.is_placeholder);
+            }
+            lv_point_t size;
+            lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            assert(size.x > 0 && size.x <= lv_obj_get_width(top.position_label));
+            assert(object_coords(top.position_label).x2 < object_coords(top.icon_satellite).x1);
+            assert(lv_color_to_u32(lv_obj_get_style_text_color(top.position_label, LV_PART_MAIN))
+                   == lv_color_to_u32(look.color));
+            for (int i = 0; i < 3; ++i) {
+                auto* bar = top.position_bars[i];
+                assert(lv_obj_is_hidden(bar) == (look.level < 0));
+                assert(object_coords(bar).y2 < object_coords(top.cont).y2);
+                assert(look.level < 0
+                       || lv_color_to_u32(lv_obj_get_style_bg_color(bar, LV_PART_MAIN))
+                              == lv_color_to_u32(i < look.level ? look.color : page::style::kBorder));
+            }
         }
     }
-    device.satellites_valid = false;
+    device = {};
     view.update(device);
-    assert(lv_obj_is_hidden(used) && lv_obj_is_hidden(tracked));
-    assert(!lv_obj_is_hidden(top.satellite_missing));
+    assert(std::strcmp(lv_label_get_text(top.satellite_label), "--/--") == 0);
     device.satellites_valid = true;
     device.satellites_used = 18;
     device.satellites_tracked = 26;
@@ -206,8 +211,7 @@ int main(int argc, char** argv) {
     assert(lv_color_to_u32(lv_obj_get_style_text_color(top.mode_label, LV_PART_MAIN))
            == lv_color_to_u32(page::style::kSuccess));
     advance(400);
-    assert(!lv_obj_is_hidden(used) && !lv_obj_is_hidden(tracked));
-    assert(lv_obj_is_hidden(top.satellite_missing));
+    assert(std::strcmp(lv_label_get_text(top.satellite_label), "18/26") == 0);
     lv_refr_now(display);
     assert(flush_count && lv_obj_get_child_count(lv_screen_active()) >= 2);
     unsigned nonblack_pixels = 0;

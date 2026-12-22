@@ -539,7 +539,7 @@ main() {
     assert(App_Get()->back());
     run(800);
 
-    // RecordConfig：开始与停止都是单击（Confirm）；双击（Commit）同样有效，等待期间不重复发送。
+    // RecordConfig：开始与停止都是单击（Confirm）；Commit 同样有效，等待期间不重复发送。
     assert(App_Get()->show_page("Pages/RecordConfig"));
     run(800);
     assert(find_text(App_Get()->focused(), i18n::text(i18n::TextId::StartupStart)));

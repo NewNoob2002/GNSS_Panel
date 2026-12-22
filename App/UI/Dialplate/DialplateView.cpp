@@ -3,6 +3,7 @@
 #include "Log.h"
 #include "UI/Resource/ResourcePool.h"
 #include "UI/Common/PageStyle.h"
+#include "UI/Common/PositionStyle.h"
 #include "UI/Common/SettingsStyle.h"
 #include "Utils/lv_ext/lv_anim_timeline_wrapper.h"
 
@@ -43,10 +44,6 @@ void DialplateView::destroy() {
         lv_anim_timeline_delete(ui.anim_timeline);
         ui.anim_timeline = nullptr;
     }
-    delete ui.top_info.satellite_used;
-    ui.top_info.satellite_used = nullptr;
-    delete ui.top_info.satellite_tracked;
-    ui.top_info.satellite_tracked = nullptr;
 }
 
 std::array<lv_obj_t*, 5> DialplateView::controls(bool star_map) const {
@@ -142,55 +139,31 @@ void DialplateView::top_info_create(lv_obj_t* par) {
     lv_obj_set_style_radius(cont, 10, 0);
     ui.top_info.cont = cont;
 
-    // 卫星按钮（可聚焦并支持产品 StarMap 配置）
-    TransformInfo_t sat_tf = {36, 34, 36, 32};
-    lv_obj_t* icon_satellite = btn_create(cont, resource_pool::get_image("ui_satellite_large"), 6, 10, sat_tf);
-    lv_obj_set_style_bg_image_recolor(icon_satellite, style::kInfo, 0);
-    lv_obj_set_style_bg_image_recolor_opa(icon_satellite, LV_OPA_COVER, 0);
-    ui.top_info.icon_satellite = icon_satellite;
-
-    const lv_font_t* font_large = resource_pool::get_font("rajdhaniBold_40");
-    const lv_font_t* font_small = resource_pool::get_font("rajdhaniBold_20");
-    const lv_font_t* font_separator = resource_pool::get_font("oswaldBold_18");
-
-    // 整组按实际位数居中，斜杠与两组数字保持同一基线。
-    auto* counts = style::box(cont, 44, 12, 108, font_large->line_height);
-    lv_obj_set_overflow_visible(counts, true);
-    lv_obj_set_flex_flow(counts, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(counts, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(counts, 2, 0);
-
-    ui.top_info.satellite_used = new NumberFlow(font_large, 3, true);
-    ui.top_info.satellite_used->create(counts);
-    ui.top_info.satellite_used->set_value(0);
-
-    auto* separator = style::label(counts, font_separator, 0, 0, 7);
-    lv_obj_set_style_translate_y(separator, font_separator->base_line, 0);
-    lv_obj_set_style_text_color(separator, style::kMuted, 0);
-    lv_label_set_text(separator, "/");
-    ui.top_info.satellite_separator = separator;
-
-    ui.top_info.satellite_tracked = new NumberFlow(font_small, 3, true);
-    ui.top_info.satellite_tracked->create(counts);
-    ui.top_info.satellite_tracked->set_value(0);
-    for (auto* number : {ui.top_info.satellite_used->get_cont(), ui.top_info.satellite_tracked->get_cont()}) {
-        lv_obj_set_flex_flow(number, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(number, 0, 0);
-        lv_obj_set_width(number, LV_SIZE_CONTENT);
+    // 定位状态是首页的主信息：大字加三段质量条，浮点与单点同为黄色时靠段数区分。
+    constexpr int32_t hero_x = 5, hero_width = 96, bar_width = 20, bar_step = 26;
+    ui.top_info.position_label =
+        style::label(cont, resource_pool::get_font("oswaldBold_30"), hero_x, kHeroY, hero_width);
+    lv_obj_set_style_text_align(ui.top_info.position_label, LV_TEXT_ALIGN_CENTER, 0);
+    const int32_t bar_x = hero_x + (hero_width - (2 * bar_step + bar_width)) / 2;
+    for (int32_t i = 0; i < 3; ++i) {
+        auto* bar = style::box(cont, bar_x + i * bar_step, 44, bar_width, 4);
+        lv_obj_set_style_radius(bar, 2, 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(bar, style::kBorder, 0);
+        ui.top_info.position_bars[i] = bar;
     }
 
-    ui.top_info.satellite_missing = style::label(cont, font_separator, 44, 14, 108);
-    lv_obj_set_style_text_align(ui.top_info.satellite_missing, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(ui.top_info.satellite_missing, style::kMuted, 0);
-    lv_label_set_text(ui.top_info.satellite_missing, "-- / --");
-
-    // 垂直分隔线
-    lv_obj_t* div = lv_obj_create(cont);
-    lv_obj_remove_style_all(div);
-    lv_obj_set_size(div, 1, 38);
-    lv_obj_set_pos(div, 154, 8);
-    lv_obj_set_style_bg_color(div, style::kBorder, 0);
-    lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+    // 卫星入口（可聚焦并支持产品 StarMap 配置），与右侧两张状态卡同规格。
+    const TransformInfo_t sat_tf = {kCardWidth, kCardHeight, kCardWidth - 2, kCardHeight - 2};
+    auto* satellite = btn_create(cont, nullptr, 102, 5, sat_tf);
+    settings_style::icon(satellite, "ui_satellite", kIconX - 1, kIconY - 1, style::kInfo);
+    ui.top_info.satellite_label = lv_label_create(satellite);
+    lv_obj_remove_style_all(ui.top_info.satellite_label);
+    lv_obj_set_style_text_font(ui.top_info.satellite_label, resource_pool::get_font("oswaldBold_12"), 0);
+    lv_obj_set_style_text_color(ui.top_info.satellite_label, style::kMuted, 0);
+    lv_label_set_text(ui.top_info.satellite_label, "--/--");
+    lv_obj_align(ui.top_info.satellite_label, LV_ALIGN_BOTTOM_MID, 0, -1);
+    ui.top_info.icon_satellite = satellite;
 
     // 电台与工作模式卡片：16 px 图标居中，动效画在图标外侧，不与图标重叠。
     status_card(cont, 162, "ui_antenna", ui.top_info.radio_card, ui.top_info.radio_img, ui.top_info.radio_label);
@@ -286,12 +259,25 @@ void DialplateView::update(const DialplateState& device) {
                                || device.radio_on != last_device_.radio_on;
     last_device_ = device;
 
-    ui.top_info.satellite_used->set_value(device.satellites_valid ? device.satellites_used : 0U);
-    ui.top_info.satellite_tracked->set_value(device.satellites_valid ? device.satellites_tracked : 0U);
-    for (auto* count : {ui.top_info.satellite_used->get_cont(), ui.top_info.satellite_tracked->get_cont(),
-                        ui.top_info.satellite_separator})
-        settings_style::set_visible(count, device.satellites_valid);
-    settings_style::set_visible(ui.top_info.satellite_missing, !device.satellites_valid);
+    const auto look = style::position_look(device.fix, device.work_mode, device.simulated);
+    settings_style::set_text(ui.top_info.position_label, look.text);
+    settings_style::set_text_color(ui.top_info.position_label, look.color);
+    // 质量条不适用时隐藏，大字下移居中。
+    const int32_t hero_y = look.level < 0 ? kHeroY + 4 : kHeroY;
+    if (lv_obj_get_style_y(ui.top_info.position_label, LV_PART_MAIN) != hero_y)
+        lv_obj_set_y(ui.top_info.position_label, hero_y);
+    for (int i = 0; i < 3; ++i) {
+        auto* bar = ui.top_info.position_bars[i];
+        const auto color = i < look.level ? look.color : style::kBorder;
+        settings_style::set_visible(bar, look.level >= 0);
+        if (lv_color_to_u32(lv_obj_get_style_bg_color(bar, LV_PART_MAIN)) != lv_color_to_u32(color))
+            lv_obj_set_style_bg_color(bar, color, 0);
+    }
+    char satellites[24] = "--/--";
+    if (device.satellites_valid)
+        lv_snprintf(satellites, sizeof(satellites), "%u/%u", device.satellites_used, device.satellites_tracked);
+    settings_style::set_text(ui.top_info.satellite_label, satellites);
+    settings_style::set_text_color(ui.top_info.satellite_label, device.satellites_valid ? style::kText : style::kMuted);
 
     const bool rover = device.work_valid && device.work_mode == hal::WorkMode::Rover;
     const bool radio_on = device.work_valid && device.radio_on;

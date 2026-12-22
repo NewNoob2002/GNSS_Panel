@@ -23,7 +23,7 @@ void WorkSettingsView::create(lv_obj_t* root) {
         style::control(control);
     settings_style::icon(ui.protocol, "ui_protocol", 8, 3, style::kInfo);
     settings_style::icon(ui.channel, "ui_channel", 8, 3, style::kInfo);
-    settings_style::icon(ui.apply, "ui_apply", 10, 3, style::kSuccess);
+    apply_icon_ = settings_style::icon(ui.apply, "ui_apply", 10, 3, style::kSuccess);
     settings_style::icon(ui.back, "ui_back", 13, 3);
     protocol_text_ = style::label(ui.protocol, font, 32, 2, 146);
     channel_text_ = style::label(ui.channel, font, 32, 2, 146);
@@ -128,11 +128,19 @@ bool WorkSettingsView::update(const WorkSettingsState& state) {
         else
             lv_obj_set_disabled(control, false);
     }
-    settings_style::set_text(feedback_, feedback == TextId::Count ? "" : i18n::text(feedback));
+    // 有未应用的修改时点亮“应用”；请求反馈优先占用提示行，修改任一参数会清除旧反馈。
+    const bool unapplied = state.unapplied();
+    settings_style::set_recolor(apply_icon_, unapplied ? style::kSuccess : style::kMuted);
+    settings_style::set_text_color(apply_text_, unapplied ? style::kText : style::kMuted);
+    const bool hint = unapplied && feedback == TextId::Count;
+    settings_style::set_text(feedback_, hint                       ? i18n::text(TextId::WorkUnapplied)
+                                        : feedback == TextId::Count ? ""
+                                                                    : i18n::text(feedback));
     settings_style::set_text_color(feedback_, feedback == TextId::RequestRejected || feedback == TextId::RequestTimeout
                                                       || feedback == TextId::SelectChannel
                                                   ? style::kDanger
                                               : feedback == TextId::RequestReceived ? style::kSuccess
+                                              : hint                                ? style::kHighlight
                                                                                     : style::kMuted);
     if (controls_changed)
         utils::focus_controls(controls(), lv_group_get_focused(lv_group_get_default()));

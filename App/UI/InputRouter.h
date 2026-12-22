@@ -30,8 +30,22 @@ class InputRouter {
     bool power_hold_ = false;
     const char* key_page_ = nullptr;
     App::InputAction pending_action_ = App::InputAction::None;
+    /** @brief 上次按键确认的时刻、页面与控件；指针只用于比较，不解引用。 */
+    uint64_t confirm_ms_ = 0;
+    const char* confirm_page_ = nullptr;
+    const lv_obj_t* confirm_focus_ = nullptr;
     lv_obj_t* pressed_ = nullptr;
     const char* pressed_page_ = nullptr;
+    /** @brief 有上一级的页面上，Function 单击先暂存，等双击窗口结束才切焦点，使双击只触发返回。 */
+    bool next_waiting_ = false;
+    uint64_t next_ms_ = 0;
+    App::InputAction poll_function(uint64_t now_ms, const dp::ButtonState& sample);
+    /** @brief 按住 Power 连发：只在按下时所在的控件上生效，切页、取消或换焦点后须松手重按。 */
+    enum class Repeat { Idle, Armed, Repeating, Blocked } repeat_ = Repeat::Idle;
+    uint64_t repeat_ms_ = 0;
+    const lv_obj_t* repeat_focus_ = nullptr;
+    bool poll_repeat(uint64_t now_ms, bool held, bool allowed);
     void dispatch_input(App::InputAction action);
+    bool stray_confirm(uint64_t now_ms) const;
 };
 }

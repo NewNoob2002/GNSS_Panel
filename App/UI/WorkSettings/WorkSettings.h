@@ -15,6 +15,7 @@ class WorkSettings final : public PageBase {
     void onViewUnload() override;
     void onLanguageChanged() override;
     void onCommitRequest() override;
+    bool wantsConfirmRepeat() const override;
 
   private:
     void apply();

@@ -5,6 +5,13 @@
 #include "Def/DP_Work.h"
 
 namespace page {
+/** @brief 页面可编辑的一组工作参数。 */
+struct WorkSelection {
+    hal::WorkTarget target = hal::WorkTarget::Rover;
+    unsigned protocol = 0;
+    unsigned channel = 0;
+};
+
 /** @brief 工作设置页面显示与交互值。 */
 struct WorkSettingsState {
     hal::WorkState work{};
@@ -12,6 +19,12 @@ struct WorkSettingsState {
     unsigned protocol = 0;
     unsigned channel = 0;
     i18n::TextId feedback = i18n::TextId::Count;
+    WorkSelection baseline{}; ///< 进入页面时的值；请求被接收后更新为已提交的值。
+    /** @brief 当前选择与基准不同；网络基站不使用电台参数，不比较协议与信道。 */
+    bool unapplied() const {
+        return target != baseline.target
+               || (target != hal::WorkTarget::Ntrip && (protocol != baseline.protocol || channel != baseline.channel));
+    }
 };
 
 /** @brief 随页面加载创建、卸载销毁；只订阅 Work，通知 StatusBar。 */
@@ -35,6 +48,7 @@ class WorkSettingsModel final : public Model<WorkSettingsState> {
 
   private:
     void apply(const dp::Work::State& value);
+    void rebase() { state_.baseline = {state_.target, state_.protocol, state_.channel}; }
     template <class Domain> bool load() {
         typename Domain::State value;
         if (!Domain::subscribe(*this) || Domain::pull(*this, value) != RES_OK)
