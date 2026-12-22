@@ -3,7 +3,7 @@
 
 #define FAULT_MAGIC 0x46524331UL /* "FRC1"；结构改变时同步修改 */
 
-/* 放在保持 RAM，启动代码不清零。Boot 是否使用这段内存未核实，因此读取前必须通过校验。 */
+/* 放在保持 RAM，启动代码不清零，Boot 也不使用；仍须通过校验才读取。 */
 #if defined(__arm__)
 __attribute__((section(".ret_ram_noinit")))
 #endif
