@@ -3,7 +3,6 @@
 
 #include <array>
 #include "DialplateModel.h"
-#include "Utils/lv_anim_label/numberFlow.h"
 #include "UI/Common/FocusHighlight.h"
 #include "UI/Common/PageStyle.h"
 #include "lvgl.h"
@@ -31,10 +30,9 @@ class DialplateView {
             lv_obj_t* mode_card;
             lv_obj_t* mode_img;
             lv_obj_t* mode_label;
-            NumberFlow* satellite_used;
-            NumberFlow* satellite_tracked;
-            lv_obj_t* satellite_separator;
-            lv_obj_t* satellite_missing;
+            lv_obj_t* satellite_label;
+            lv_obj_t* position_label;
+            std::array<lv_obj_t*, 3> position_bars;
         } top_info;
 
         struct {
@@ -79,7 +77,7 @@ class DialplateView {
     void anim_start();
     void anim_stop();
 
-    /** 卫星数、电台与工作模式状态及录制按钮更新。 */
+    /** 定位状态、卫星数、电台与工作模式状态及录制按钮更新。 */
     void update(const DialplateState& device);
 
   private:
@@ -99,6 +97,7 @@ class DialplateView {
 
     static constexpr int32_t kCardWidth = 54, kCardHeight = 44;
     static constexpr int32_t kIconX = 19, kIconY = 9; // 16 px 图标在卡片内的位置，上方留给动效。
+    static constexpr int32_t kHeroY = 5;
     static constexpr uint32_t kAnimPeriod = 1200, kAnimStep = 50;
 
     FocusHighlight focus_{};

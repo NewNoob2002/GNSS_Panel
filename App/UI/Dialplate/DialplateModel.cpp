@@ -36,11 +36,12 @@ int DialplateModel::onEvent(EventParam_t* event) {
 
 void DialplateModel::apply(const dp::GNSS::State& value) {
     if (state_.satellites_valid == value.satellites_valid && state_.satellites_used == value.satellites_used
-        && state_.satellites_tracked == value.satellites_tracked)
+        && state_.satellites_tracked == value.satellites_tracked && state_.fix == value.fix)
         return;
     state_.satellites_valid = value.satellites_valid;
     state_.satellites_used = value.satellites_used;
     state_.satellites_tracked = value.satellites_tracked;
+    state_.fix = value.fix;
     changed();
 }
 
@@ -62,8 +63,9 @@ void DialplateModel::apply(const dp::Recorder::State& value) {
 }
 
 void DialplateModel::apply(const dp::Version::State& value) {
-    if (state_.star_map == value.capabilities.star_map)
+    if (state_.star_map == value.capabilities.star_map && state_.simulated == value.capabilities.simulated)
         return;
     state_.star_map = value.capabilities.star_map;
+    state_.simulated = value.capabilities.simulated;
     changed();
 }

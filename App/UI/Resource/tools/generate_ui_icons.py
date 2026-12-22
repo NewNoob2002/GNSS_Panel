@@ -73,7 +73,7 @@ PATHS = {
     # 首页电台卡只画天线本体，收发波形由页面在两侧绘制，二者不重叠。
     "antenna": {16: '<path d="M8 6v8M8 8l-4 6M8 8l4 6" stroke-linecap="round" stroke-linejoin="round"/>'
                     f'<circle cx="8" cy="4" r="2" {FILL}/>'},
-    "satellite": dict.fromkeys((16, 32), SATELLITE),
+    "satellite": {16: SATELLITE},
     "network": dict.fromkeys((16, 32), '<circle cx="8" cy="8" r="6"/><path d="M2 8h12"/>'
                                          '<ellipse cx="8" cy="8" rx="2" ry="6"/>'),
     "protocol": {16: '<path d="M1 8h3l2-5 3 10 2-5h4" stroke-linecap="butt" stroke-linejoin="round"/>'},

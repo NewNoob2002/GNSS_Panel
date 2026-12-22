@@ -7,7 +7,7 @@
 extern "C" {
 LV_FONT_DECLARE(font_oswaldBold_12);
 LV_FONT_DECLARE(font_oswaldBold_18);
-LV_FONT_DECLARE(font_rajdhaniBold_20);
+LV_FONT_DECLARE(font_oswaldBold_30);
 LV_FONT_DECLARE(font_rajdhaniBold_40);
 LV_IMAGE_DECLARE(img_src_battery_info);
 LV_IMAGE_DECLARE(img_src_ui_info);
@@ -35,7 +35,6 @@ LV_IMAGE_DECLARE(img_src_ui_sun_large);
 LV_IMAGE_DECLARE(img_src_ui_location);
 LV_IMAGE_DECLARE(img_src_ui_sd_card);
 LV_IMAGE_DECLARE(img_src_ui_satellite);
-LV_IMAGE_DECLARE(img_src_ui_satellite_large);
 LV_IMAGE_DECLARE(img_src_ui_antenna);
 LV_IMAGE_DECLARE(img_src_ui_rover);
 LV_IMAGE_DECLARE(img_src_ui_base);
@@ -54,7 +53,7 @@ using Images = ResourceManager<const char*, const void*>;
 Fonts::KEY_PAIR fonts[] = {
     {"oswaldBold_12", &font_oswaldBold_12},
     {"oswaldBold_18", &font_oswaldBold_18},
-    {"rajdhaniBold_20", &font_rajdhaniBold_20},
+    {"oswaldBold_30", &font_oswaldBold_30},
     {"rajdhaniBold_40", &font_rajdhaniBold_40},
 };
 Images::KEY_PAIR images[] = {
@@ -84,7 +83,6 @@ Images::KEY_PAIR images[] = {
     {"ui_location", &img_src_ui_location},
     {"ui_sd_card", &img_src_ui_sd_card},
     {"ui_satellite", &img_src_ui_satellite},
-    {"ui_satellite_large", &img_src_ui_satellite_large},
     {"ui_antenna", &img_src_ui_antenna},
     {"ui_rover", &img_src_ui_rover},
     {"ui_base", &img_src_ui_base},
