@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -7,7 +9,24 @@
 #include "UI/Dialplate/DialplateView.h"
 #include "lvgl_private.h"
 #include "UI/Resource/ResourcePool.h"
+#include "UI/Common/BatteryStyle.h"
 #include "UI/Common/PageStyle.h"
+
+static double
+channel_luminance(uint8_t value) {
+    const double srgb = static_cast<double>(value) / 255.0;
+    return srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
+}
+
+static double
+contrast_ratio(lv_color_t a, lv_color_t b) {
+    const auto lum = [](lv_color_t c) {
+        return 0.2126 * channel_luminance(c.red) + 0.7152 * channel_luminance(c.green)
+               + 0.0722 * channel_luminance(c.blue);
+    };
+    const double l1 = lum(a), l2 = lum(b);
+    return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+}
 
 /** @brief 通过公开 API 读取对象的屏幕绝对坐标供布局断言使用。 */
 static lv_area_t
@@ -138,6 +157,10 @@ int main(int argc, char** argv) {
         assert(text.x1 > card.x1 && text.x2 < card.x2 && text.y2 < card.y2);
         assert(card.x2 < object_coords(top.radio_card).x1);
     }
+    // 小号红字对卡片底对比度须满足 WCAG AA (>= 4.5:1)，控件边框对卡片底 >= 3.0:1，低电与小号危险红共用同一常量。
+    assert(contrast_ratio(page::style::kDangerText, page::style::kCard) >= 4.5);
+    assert(contrast_ratio(page::style::kBorder, page::style::kCard) >= 3.0);
+    assert(lv_color_to_u32(page::battery::kLow) == lv_color_to_u32(page::style::kDangerText));
     // 定位状态：两种语言下文案不越界、字形齐全，颜色与段数对应，基准站和演示不显示质量条。
     const struct {
         hal::FixStatus fix;
@@ -145,12 +168,12 @@ int main(int argc, char** argv) {
         bool simulated;
         lv_color_t color;
         int level;
-    } looks[] = {{hal::FixStatus::None, hal::WorkMode::Rover, false, page::style::kDanger, 0},
+    } looks[] = {{hal::FixStatus::None, hal::WorkMode::Rover, false, page::style::kDangerText, 0},
                  {hal::FixStatus::Single, hal::WorkMode::Rover, false, page::style::kHighlight, 1},
                  {hal::FixStatus::Float, hal::WorkMode::Rover, false, page::style::kHighlight, 2},
                  {hal::FixStatus::Fixed, hal::WorkMode::Rover, false, page::style::kSuccess, 3},
                  {hal::FixStatus::Fixed, hal::WorkMode::Base, false, page::style::kInfo, -1},
-                 {hal::FixStatus::Fixed, hal::WorkMode::Rover, true, page::style::kDanger, -1}};
+                 {hal::FixStatus::Fixed, hal::WorkMode::Rover, true, page::style::kDangerText, -1}};
     for (auto language : {i18n::Language::Russian, i18n::Language::English}) {
         i18n::set_language(language);
         for (const auto& look : looks) {
@@ -177,7 +200,7 @@ int main(int argc, char** argv) {
                 assert(object_coords(bar).y2 < object_coords(top.cont).y2);
                 assert(look.level < 0
                        || lv_color_to_u32(lv_obj_get_style_bg_color(bar, LV_PART_MAIN))
-                              == lv_color_to_u32(i < look.level ? look.color : page::style::kBorder));
+                              == lv_color_to_u32(i < look.level ? look.color : page::style::kTrack));
             }
         }
     }

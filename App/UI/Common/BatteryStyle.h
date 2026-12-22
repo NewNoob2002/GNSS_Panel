@@ -5,8 +5,8 @@
 
 namespace page::battery {
 
-/** @brief 10–19% 低电量用的浅红，介于橙色告警与危险红之间，仅电池使用。 */
-inline constexpr lv_color_t kLow = LV_COLOR_MAKE(0xEA, 0x54, 0x55);
+/** @brief 10–19% 低电量用的浅红，复用 style::kDangerText，介于橙色告警与 <10% 危险红之间。 */
+inline constexpr lv_color_t kLow = style::kDangerText;
 
 inline lv_color_t color(unsigned percent, bool charging) {
     if (charging || percent >= 50)
@@ -23,7 +23,7 @@ inline lv_obj_t* create_slot(lv_obj_t* parent, int x, int y, int width, int heig
     auto* slot = style::box(parent, x, y, width + 4, height + 4);
     lv_obj_set_style_radius(slot, 2, 0);
     lv_obj_set_style_border_width(slot, 1, 0);
-    lv_obj_set_style_bg_color(slot, style::kBorder, 0);
+    lv_obj_set_style_bg_color(slot, style::kTrack, 0);
     lv_obj_set_style_bg_opa(slot, LV_OPA_COVER, 0);
     lv_obj_set_overflow_visible(slot, true);
     // v9 需显式扩展绘制区域，电池正极超出槽框右缘 2 px。

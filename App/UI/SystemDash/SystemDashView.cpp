@@ -47,14 +47,14 @@ void SystemDashView::create(lv_obj_t* root, bool reboot_available) {
     caption(ui.power, TextId::PowerTitle, 36, 2, 94);
     settings_style::icon(ui.language, "ui_network", 8, 3, style::kInfo);
     wifi_icon_ = settings_style::icon(ui.wifi, "ui_wifi", 8, 3, style::kMuted);
-    settings_style::icon(ui.power, "ui_power", 10, 3, style::kDanger);
+    settings_style::icon(ui.power, "ui_power", 10, 3, style::kDangerText);
     settings_style::icon(ui.back, "ui_back", 13, 3);
     const auto* font = resource_pool::get_font("oswaldBold_12");
     language_value_ = style::label(ui.language, font, 98, 2, 80);
     wifi_value_ = style::label(ui.wifi, font, 98, 2, 80);
     for (auto* value : {language_value_, wifi_value_})
         lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(ui.power, 0), style::kDanger, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(ui.power, 0), style::kDangerText, 0);
     lv_obj_set_disabled(ui.wifi, true);
     settings_style::set_visible(ui.wifi, true);
 

@@ -102,7 +102,7 @@ void SaveConfigView::update(const SaveConfigState& state) {
     if (lv_color_to_u32(lv_obj_get_style_arc_color(ring_, LV_PART_INDICATOR)) != lv_color_to_u32(color))
         lv_obj_set_style_arc_color(ring_, color, LV_PART_INDICATOR);
     settings_style::set_recolor(icon_, color);
-    settings_style::set_text_color(action_, color);
+    settings_style::set_text_color(action_, restart ? style::kAccent : style::kDangerText);
     settings_style::set_text(action_,
                              i18n::text(restart ? TextId::SaveConfigRestarting : TextId::SaveConfigPoweringOff));
     auto headline = TextId::SaveConfigWarning;

@@ -1022,6 +1022,9 @@ int main(int argc, char** argv) {
         assert(std::strcmp(app.current_page(), "Pages/Dialplate") == 0);
         assert(!app.back());
         test_input::status(DemoStatus::sample(16000));
+        // 首次进入首页默认聚焦工作配置（索引 0），前进三次到系统入口（索引 3）。
+        input(App::InputAction::NextFocus);
+        input(App::InputAction::NextFocus);
         input(App::InputAction::NextFocus);
         input(App::InputAction::Confirm);
         assert(std::strcmp(app.current_page(), "Pages/SystemDash") == 0);
