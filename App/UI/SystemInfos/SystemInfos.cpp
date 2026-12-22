@@ -23,20 +23,17 @@ void SystemInfos::onViewLoad() {
 
 void SystemInfos::onViewWillAppear() {
     model_->set_status_bar(false);
-    view_.apply_language();
+    view_.group_init();
     if (!view_.bind(model_->subject()))
         app_fatal("SystemInfos", "View binding failed");
-    view_.group_init();
 }
 
 void SystemInfos::onViewWillDisappear() {
-    view_.unbind();
-    lv_group_set_focus_cb(lv_group_get_default(), nullptr);
-    utils::leave_focus_group();
+    view_.leave();
 }
 
 void SystemInfos::onViewUnload() {
-    view_.destroy();
+    view_.leave();
     model_.reset();
 }
 

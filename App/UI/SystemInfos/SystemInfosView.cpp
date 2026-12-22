@@ -1,84 +1,255 @@
-#include "FixedFormat.h"
-#include "Utils/lv_ext/lv_label_format.h"
 #include "SystemInfosView.h"
+
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include "FixedFormat.h"
+#include "I18n.h"
 #include "UI/Common/PageStyle.h"
+#include "UI/Common/PageUtils.h"
+#include "UI/Resource/ResourcePool.h"
+#include "lvgl_private.h"
 
 using namespace page;
 
-#define ITEM_HEIGHT_MIN (LV_VER_RES - 8)
-#define ITEM_PAD        4
-// 标题卡聚焦宽度与左右两列位置（px）：标题卡 10..94，字段名 100..176，数值 176..284（右侧留给滚动条）。
-#define ICON_FOCUS_WIDTH 84
-#define INFO_X           100
-#define DATA_X           176
-#define DATA_WIDTH       108
+namespace {
+using i18n::TextId;
+struct SectionSpec {
+    TextId title;
+    TextId names;
+    const char* image;
+    size_t fields;
+};
+constexpr SectionSpec sections[] = {
+    {TextId::SystemWorkTitle, TextId::SystemWorkInfo, "workmode", 3},
+    {TextId::SystemGpsTitle, TextId::SystemGpsInfo, "map_location", 3},
+    {TextId::SystemWifiTitle, TextId::SystemWifiInfo, "wifi", 3},
+    {TextId::SystemBatteryTitle, TextId::SystemBatteryInfo, "battery_info", 4},
+    {TextId::SystemStorageTitle, TextId::SystemStorageInfo, "storage", 5},
+    {TextId::SystemTitle, TextId::SystemInfo, "system_info", 4},
+};
 
-void SystemInfosView::create(lv_obj_t* root) {
-    root_ = root;
-    lv_obj_set_style_outline_width(root, 0, LV_STATE_FOCUSED);
-    lv_obj_set_style_border_width(root, 0, LV_STATE_FOCUSED);
-    lv_obj_set_scrollable(root, true);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    lv_obj_set_style_width(root, 3, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(root, style::kMuted, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(root, LV_OPA_50, LV_PART_SCROLLBAR);
-    lv_obj_set_style_pad_ver(root, ITEM_PAD, 0);
-    lv_obj_set_style_pad_row(root, 2, 0);
+constexpr int rail_x = 8, rail_width = 74;
+constexpr int name_x = 91, value_x = 158;
+constexpr int value_width = 128;
+constexpr int full_width = value_x - name_x + value_width;
 
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+// 最长的定长字段为 BoardState::build；缺字形或不可打印字节以 0x 开头的十六进制保留原值。
+constexpr size_t field_capacity = 2 * sizeof(hal::BoardState::build) + 3;
+struct Field {
+    char text[field_capacity]{};
+    int letter_space = 0;
+};
+using Fields = std::array<Field, 5>;
 
-    style_init();
-
-    /* Item workmode */
-    item_create(&ui.work, root, i18n::text(i18n::TextId::SystemWorkTitle), "workmode",
-                i18n::text(i18n::TextId::SystemWorkInfo));
-
-    /* Item GPS */
-    item_create(&ui.gps, root, i18n::text(i18n::TextId::SystemGpsTitle), "map_location",
-                i18n::text(i18n::TextId::SystemGpsInfo));
-
-    /* Item Wi-Fi */
-    item_create(&ui.wifi, root, i18n::text(i18n::TextId::SystemWifiTitle), "wifi",
-                i18n::text(i18n::TextId::SystemWifiInfo));
-
-    /* Item Battery */
-    item_create(&ui.battery, root, i18n::text(i18n::TextId::SystemBatteryTitle), "battery_info",
-                i18n::text(i18n::TextId::SystemBatteryInfo));
-
-    /* Item Storage */
-    item_create(&ui.storage, root, i18n::text(i18n::TextId::SystemStorageTitle), "storage",
-                i18n::text(i18n::TextId::SystemStorageInfo));
-
-    /* Item System */
-    item_create(&ui.system, root, i18n::text(i18n::TextId::SystemTitle), "system_info",
-                i18n::text(i18n::TextId::SystemInfo));
-    apply_language();
+const char* on_off(bool value) {
+    return i18n::text(value ? TextId::StatusOn : TextId::StatusOff);
 }
 
-std::array<lv_obj_t*, 6> SystemInfosView::controls() const {
-    return {ui.work.icon, ui.gps.icon, ui.wifi.icon, ui.battery.icon, ui.storage.icon, ui.system.icon};
+void set_text(lv_obj_t* label, const char* text) {
+    if (std::strcmp(lv_label_get_text(label), text) != 0)
+        lv_label_set_text(label, text);
+}
+
+lv_point_t measure(const char* text, const lv_font_t* font, int spacing, int width = LV_COORD_MAX) {
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, spacing, 0, width, LV_TEXT_FLAG_NONE);
+    return size;
+}
+
+template <size_t N>
+void identifier(Field& field, const std::array<char, N>& input, const lv_font_t* font, const char* prefix = "") {
+    const size_t length = strnlen(input.data(), N);
+    const size_t prefix_length = std::strlen(prefix);
+    std::memcpy(field.text, prefix, prefix_length);
+    auto* output = field.text + prefix_length;
+    std::memcpy(output, input.data(), length);
+    output[length] = '\0';
+
+    for (uint32_t i = 0; i < length;) {
+        const auto start = i;
+        const auto codepoint = lv_text_encoded_next(output, &i);
+        const unsigned encoded_size = codepoint < 0x80 ? 1 : codepoint < 0x800 ? 2 : codepoint < 0x10000 ? 3 : 4;
+        lv_font_glyph_dsc_t glyph{};
+        if (i - start == encoded_size && codepoint >= ' ' && lv_font_get_glyph_dsc(font, &glyph, codepoint, 0)
+            && !glyph.is_placeholder)
+            continue;
+        constexpr char hex[] = "0123456789abcdef";
+        *output++ = '0';
+        *output++ = 'x';
+        for (size_t j = 0; j < length; ++j) {
+            const auto byte = static_cast<unsigned char>(input[j]);
+            *output++ = hex[byte >> 4];
+            *output++ = hex[byte & 15];
+        }
+        *output = '\0';
+        field.letter_space = -1;
+        return;
+    }
+}
+
+// SSID 保留 STA/AP 前缀，从中间缩短，始终沿 UTF-8 码点边界保留两端。
+void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
+    if (measure(field.text, font, field.letter_space).x <= value_width)
+        return;
+
+    std::array<uint32_t, field_capacity> offsets{};
+    offsets[0] = prefix;
+    size_t count = 0;
+    for (uint32_t i = prefix; field.text[i];) {
+        lv_text_encoded_next(field.text, &i);
+        offsets[++count] = i;
+    }
+    char shortened[field_capacity];
+    for (size_t removed = 1; removed + 1 < count; ++removed) {
+        const size_t keep = count - removed;
+        const auto head = offsets[(keep + 1) / 2];
+        const auto tail = offsets[count - keep / 2];
+        std::snprintf(shortened, sizeof(shortened), "%.*s...%s", static_cast<int>(head), field.text, field.text + tail);
+        if (measure(shortened, font, field.letter_space).x <= value_width) {
+            std::strcpy(field.text, shortened);
+            return;
+        }
+    }
+}
+
+template <typename... Texts>
+void copy_values(Fields& fields, Texts... texts) {
+    size_t i = 0;
+    (std::strcpy(fields[i++].text, texts), ...);
+}
+
+void work_values(Fields& fields, const hal::WorkState& work, const char* na) {
+    if (!work.valid)
+        return copy_values(fields, na, na, na);
+    const char* ntrip = work.ntrip == hal::NtripRole::Server   ? i18n::text(TextId::NtripServer)
+                        : work.ntrip == hal::NtripRole::Client ? i18n::text(TextId::NtripClient)
+                                                              : na;
+    copy_values(fields, i18n::text(work.mode == hal::WorkMode::Rover ? TextId::WorkModeRover : TextId::WorkModeBase),
+                on_off(work.radio_on), ntrip);
+}
+
+void gps_values(Fields& fields, const hal::GNSSState& gnss, const char* na) {
+    if (!gnss.position_valid)
+        return copy_values(fields, na, na, na);
+    app::format_fixed(fields[0].text, field_capacity, gnss.latitude, 6);
+    app::format_fixed(fields[1].text, field_capacity, gnss.longitude, 6);
+    app::format_fixed(fields[2].text, field_capacity, gnss.altitude, 2, " m");
+}
+
+void wifi_values(Fields& fields, const hal::WifiState& wifi, const lv_font_t* font, const char* na) {
+    const char* status = wifi.pending ? "..." : on_off(wifi.on);
+    if (!wifi.valid)
+        return copy_values(fields, na, status, na);
+    std::strcpy(fields[1].text, status);
+    identifier(fields[0], wifi.ssid, font, wifi.station ? "STA-" : "AP-");
+    shorten_ssid(fields[0], font, wifi.station ? 4 : 3);
+    std::snprintf(fields[2].text, field_capacity, "%u.%u.%u.%u", static_cast<unsigned>(wifi.ip[0]),
+                  static_cast<unsigned>(wifi.ip[1]), static_cast<unsigned>(wifi.ip[2]),
+                  static_cast<unsigned>(wifi.ip[3]));
+}
+
+void battery_values(Fields& fields, const hal::BatteryState& battery, const char* na) {
+    if (!battery.valid)
+        return copy_values(fields, na, na, na, na);
+    app::format_fixed(fields[0].text, field_capacity, battery.gauge_percent, 1, "%");
+    app::format_fixed(fields[1].text, field_capacity, battery.voltage, 2, " V");
+    app::format_fixed(fields[2].text, field_capacity, battery.temperature, 1, " °C");
+    const TextId charge = battery.external_power                         ? TextId::BatteryExternalPower
+                          : battery.charge == hal::ChargeState::NotCharging ? TextId::BatteryNotCharge
+                          : battery.charge == hal::ChargeState::Fast        ? TextId::BatteryFastCharge
+                                                                            : TextId::BatteryNormalCharge;
+    std::strcpy(fields[3].text, i18n::text(charge));
+}
+
+void storage_values(Fields& fields, const hal::RecorderState& recorder, const lv_font_t* font, const char* na) {
+    if (!recorder.valid)
+        return copy_values(fields, na, na, na, na, na);
+    std::strcpy(fields[0].text, on_off(recorder.recording));
+    if (recorder.recording && recorder.name[0])
+        identifier(fields[1], recorder.name, font);
+    else
+        std::strcpy(fields[1].text, "-");
+    app::format_fixed(fields[2].text, field_capacity, recorder.space_mb, 0, " MB");
+    i18n::option_text(TextId::RecordTypeOptions, recorder.type, fields[3].text, field_capacity);
+    i18n::option_text(TextId::RecordIntervalOptions, recorder.interval, fields[4].text, field_capacity);
+}
+
+void system_values(Fields& fields, const SystemInfosState& state, const lv_font_t* font, const char* na) {
+    const auto& board = state.version;
+    if (board.firmware[0])
+        identifier(fields[0], board.firmware, font);
+    else
+        std::strcpy(fields[0].text, na);
+    const auto uptime = board.uptime_s;
+    std::snprintf(fields[1].text, field_capacity, "%02u:%02u:%02u", static_cast<unsigned>(uptime / 3600U),
+                  static_cast<unsigned>(uptime / 60U % 60U), static_cast<unsigned>(uptime % 60U));
+    unsigned errors = 0;
+    for (const auto& result : state.init.results)
+        errors += result.status == DataProc::InitializationStatus::Failed;
+    std::snprintf(fields[2].text, field_capacity, "%u", errors);
+    if (board.build[0])
+        identifier(fields[3], board.build, font);
+    else
+        std::strcpy(fields[3].text, na);
+}
+} // namespace
+
+void SystemInfosView::create(lv_obj_t* root) {
+    static_assert(std::size(sections) == static_cast<size_t>(Section::Count));
+    lv_obj_set_scrollable(root, false);
+    compact_ = resource_pool::get_font("oswaldBold_12");
+    large_ = resource_pool::get_font("oswaldBold_18");
+
+    auto* panel = style::box(root, 0, 4, LV_HOR_RES, LV_VER_RES - 8);
+    style::panel(panel);
+    auto* rail = style::box(root, rail_x, 6, rail_width, LV_VER_RES - 12);
+    lv_obj_set_style_radius(rail, 9, 0);
+    lv_obj_set_style_bg_color(rail, style::kPanel, 0);
+    lv_obj_set_style_bg_grad_color(rail, style::kCard, 0);
+    lv_obj_set_style_bg_grad_dir(rail, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(rail, style::kAccent, 0);
+    lv_obj_set_style_border_width(rail, 2, 0);
+
+    icon_ = lv_image_create(root);
+    lv_obj_set_style_image_recolor(icon_, style::kInfo, 0);
+    lv_obj_set_style_image_recolor_opa(icon_, LV_OPA_COVER, 0);
+
+    auto* demo = style::mark_demo(style::label(root, compact_, rail_x + 2, 8, rail_width - 4));
+    lv_obj_set_style_text_color(demo, style::kMuted, 0);
+    lv_obj_set_style_text_align(demo, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text_static(demo, "DEMO");
+    title_ = style::label(root, large_, rail_x + 2, 70, rail_width - 4);
+    lv_obj_set_style_text_align(title_, LV_TEXT_ALIGN_CENTER, 0);
+    number_ = style::label(root, compact_, rail_x + 2, 93, rail_width - 4);
+    lv_obj_set_style_text_color(number_, style::kAccent, 0);
+    lv_obj_set_style_text_align(number_, LV_TEXT_ALIGN_CENTER, 0);
+
+    for (size_t i = 0; i < segments_.size(); ++i) {
+        auto* segment = style::box(root, rail_x + 9 + 10 * i, 111, 6, 3, true);
+        lv_obj_set_style_radius(segment, 1, 0);
+        lv_obj_set_style_bg_opa(segment, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(segment, style::kBorder, 0);
+        lv_obj_set_style_bg_color(segment, style::kAccent, LV_STATE_FOCUSED);
+        lv_obj_set_event_bubble(segment, true);
+        lv_obj_add_event_cb(segment, on_focus, LV_EVENT_FOCUSED, this);
+        segments_[i] = segment;
+    }
+
+    for (auto& row : rows_) {
+        row.name = style::label(root, compact_, name_x, 0, value_x - name_x - 3);
+        lv_obj_set_style_text_color(row.name, style::kMuted, 0);
+        row.value = style::label(root, large_, value_x, 0, value_width);
+        lv_label_set_long_mode(row.value, LV_LABEL_LONG_MODE_WRAP);
+    }
+    section_ = Section::Count;
+    select(Section::Work);
 }
 
 void SystemInfosView::group_init() {
-    lv_group_t* group = lv_group_get_default();
-    lv_group_set_wrap(group, true);
-    lv_group_set_focus_cb(group, on_focus);
-
-    // 根页面是进入时的焦点，其后按可见顺序翻阅六个信息项。
-    lv_group_add_obj(group, root_);
-    for (auto* control : controls())
-        lv_group_add_obj(group, control);
-    lv_group_focus_obj(root_);
-    lv_obj_scroll_to_y(root_, 0, LV_ANIM_OFF);
-}
-
-void SystemInfosView::destroy() {
-    unbind();
-    lv_group_set_focus_cb(lv_group_get_default(), nullptr);
-    style_reset();
+    select(Section::Work);
+    utils::focus_controls(segments_);
 }
 
 bool SystemInfosView::bind(lv_subject_t* subject) {
@@ -87,227 +258,136 @@ bool SystemInfosView::bind(lv_subject_t* subject) {
     return observer_ != nullptr;
 }
 
+void SystemInfosView::leave() {
+    unbind();
+    // 强制卸载可发生在入场动画中；先解除焦点，避免删除位置段时自动聚焦下一段。
+    if (lv_obj_get_group(segments_.front()))
+        utils::leave_focus_group();
+}
+
 void SystemInfosView::unbind() {
     if (observer_) {
         lv_observer_delete(observer_);
         observer_ = nullptr;
     }
+    state_ = nullptr;
 }
 
 void SystemInfosView::on_state(lv_observer_t* observer, lv_subject_t* subject) {
     auto* self = static_cast<SystemInfosView*>(lv_observer_get_user_data(observer));
-    self->update(*static_cast<const SystemInfosState*>(lv_subject_get_pointer(subject)));
+    self->state_ = static_cast<const SystemInfosState*>(lv_subject_get_pointer(subject));
+    self->update(*self->state_);
 }
 
-void SystemInfosView::set_scroll_to_y(lv_obj_t* obj, int32_t y, lv_anim_enable_t en) {
-    const int32_t scroll_y = lv_obj_get_scroll_y(obj);
-    const int32_t diff = static_cast<int32_t>(-y + scroll_y);
-
-    lv_obj_scroll_by(obj, 0, diff, en);
+void SystemInfosView::on_focus(lv_event_t* event) {
+    auto* self = static_cast<SystemInfosView*>(lv_event_get_user_data(event));
+    const auto index = std::find(self->segments_.begin(), self->segments_.end(), lv_event_get_target_obj(event));
+    if (index != self->segments_.end())
+        self->select(static_cast<Section>(index - self->segments_.begin()));
 }
 
-void SystemInfosView::on_focus(lv_group_t* g) {
-    auto* focused = lv_group_get_focused(g);
-    if (lv_obj_get_parent(focused) == lv_screen_active())
-        lv_obj_scroll_to_y(focused, 0, LV_ANIM_ON);
-    else
-        lv_obj_scroll_to_view(lv_obj_get_parent(focused), LV_ANIM_ON);
+void SystemInfosView::select(Section section) {
+    if (section_ == section)
+        return;
+    section_ = section;
+    const auto index = static_cast<size_t>(section);
+    const auto* image = static_cast<const lv_image_dsc_t*>(resource_pool::get_image(sections[index].image));
+    lv_image_set_src(icon_, image);
+    lv_obj_set_pos(icon_, rail_x + (rail_width - image->header.w) / 2, 47 - image->header.h / 2);
+    char number[8];
+    std::snprintf(number, sizeof(number), "%u / %u", static_cast<unsigned>(index + 1),
+                  static_cast<unsigned>(segments_.size()));
+    set_text(number_, number);
+    apply_language();
+    if (state_)
+        update(*state_);
 }
 
-void SystemInfosView::style_init() {
-    lv_style_init(&style_.icon);
-    lv_style_set_width(&style_.icon, 260);
-    lv_style_set_height(&style_.icon, ITEM_HEIGHT_MIN);
-    lv_style_set_bg_color(&style_.icon, style::kCard);
-    lv_style_set_bg_opa(&style_.icon, LV_OPA_COVER);
-    lv_style_set_radius(&style_.icon, 10);
-    lv_style_set_text_font(&style_.icon, resource_pool::get_font("oswaldBold_18"));
-    lv_style_set_text_color(&style_.icon, style::kText);
-
-    // 聚焦时收窄为左侧标题卡，与设置页主卡一致：渐变底 + 2 px 橙色焦点框。
-    lv_style_init(&style_.focus);
-    lv_style_set_width(&style_.focus, ICON_FOCUS_WIDTH);
-    lv_style_set_height(&style_.focus, ITEM_HEIGHT_MIN - 16);
-    lv_style_set_bg_color(&style_.focus, style::kPanel);
-    lv_style_set_bg_grad_color(&style_.focus, style::kCard);
-    lv_style_set_bg_grad_dir(&style_.focus, LV_GRAD_DIR_VER);
-    lv_style_set_border_width(&style_.focus, 2);
-    lv_style_set_border_color(&style_.focus, style::kAccent);
-
-    static constexpr lv_style_prop_t style_prop[] = {LV_STYLE_WIDTH, LV_STYLE_PROP_INV};
-
-    static lv_style_transition_dsc_t trans;
-    lv_style_transition_dsc_init(&trans, style_prop, lv_anim_path_overshoot, 200, 0, nullptr);
-    lv_style_set_transition(&style_.focus, &trans);
-    lv_style_set_transition(&style_.icon, &trans);
-
-    lv_style_init(&style_.info);
-    lv_style_set_text_font(&style_.info, resource_pool::get_font("oswaldBold_12"));
-    lv_style_set_text_color(&style_.info, style::kMuted);
-
-    lv_style_init(&style_.data);
-    lv_style_set_text_font(&style_.data, resource_pool::get_font("oswaldBold_12"));
-    lv_style_set_text_color(&style_.data, style::kText);
+void SystemInfosView::apply_language() {
+    const auto& spec = sections[static_cast<size_t>(section_)];
+    lv_label_set_text_static(title_, i18n::text(spec.title));
+    for (size_t i = 0; i < rows_.size(); ++i) {
+        const bool visible = i < spec.fields;
+        auto& row = rows_[i];
+        lv_obj_set_hidden(row.name, !visible);
+        lv_obj_set_hidden(row.value, !visible);
+        if (visible) {
+            char name[32];
+            i18n::option_text(spec.names, static_cast<unsigned>(i), name, sizeof(name));
+            set_text(row.name, name);
+        }
+    }
+    relayout_ = true;
 }
 
-void SystemInfosView::style_reset() {
-    lv_style_reset(&style_.icon);
-    lv_style_reset(&style_.info);
-    lv_style_reset(&style_.data);
-    lv_style_reset(&style_.focus);
-}
-
-void SystemInfosView::item_create(item_t* item, lv_obj_t* par, const char* name, const char* img_src,
-                                  const char* infos) {
-    lv_obj_t* cont = lv_obj_create(par);
-    lv_obj_enable_style_refresh(false);
-    lv_obj_remove_style_all(cont);
-    lv_obj_set_size(cont, LV_HOR_RES, ITEM_HEIGHT_MIN);
-    style::panel(cont);
-
-    lv_obj_set_scrollable(cont, false);
-    lv_obj_set_event_bubble(cont, true);
-    item->cont = cont;
-
-    /* icon */
-    lv_obj_t* icon = lv_obj_create(cont);
-    lv_obj_enable_style_refresh(false);
-    lv_obj_remove_style_all(icon);
-    lv_obj_set_scrollable(icon, false);
-    lv_obj_set_event_bubble(icon, true);
-
-    lv_obj_add_style(icon, &style_.icon, 0);
-    lv_obj_add_style(icon, &style_.focus, LV_STATE_FOCUSED);
-    lv_obj_align(icon, LV_ALIGN_LEFT_MID, 10, 0);
-
-    lv_obj_set_flex_flow(icon, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(icon, LV_FLEX_ALIGN_SPACE_AROUND, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t* img = lv_image_create(icon);
-    lv_obj_enable_style_refresh(false);
-    lv_image_set_src(img, resource_pool::get_image(img_src));
-    // 白色 alpha 图标按设置页信息色着色。
-    lv_obj_set_style_image_recolor(img, style::kInfo, 0);
-    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
-
-    lv_obj_t* label = lv_label_create(icon);
-    lv_obj_enable_style_refresh(false);
-    lv_label_set_text(label, name);
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    item->label_name = label;
-    item->icon = icon;
-
-    /* infos */
-    lv_obj_t* info_label = lv_label_create(cont);
-    lv_obj_remove_style_all(info_label);
-    lv_obj_enable_style_refresh(false);
-    lv_label_set_text(info_label, infos);
-    lv_obj_add_style(info_label, &style_.info, 0);
-    lv_obj_align(info_label, LV_ALIGN_LEFT_MID, INFO_X, 0);
-    item->label_info = info_label;
-
-    /* datas */
-    lv_obj_t* data_label = lv_label_create(cont);
-    lv_obj_remove_style_all(data_label);
-    lv_obj_enable_style_refresh(false);
-    lv_label_set_text(data_label, "");
-    lv_obj_set_width(data_label, DATA_WIDTH);
-    lv_obj_add_style(data_label, &style_.data, 0);
-    lv_obj_align(data_label, LV_ALIGN_LEFT_MID, DATA_X, 0);
-    item->label_data = data_label;
-
-    auto* demo = page::style::mark_demo(lv_label_create(cont));
-    lv_obj_add_style(demo, &style_.info, 0);
-    lv_label_set_text(demo, "DEMO");
-    // Clear the root's vertical scrollbar (drawn over the full-width cards' right edge).
-    lv_obj_align(demo, LV_ALIGN_TOP_RIGHT, -15, 4);
-
-    lv_obj_move_to_index(icon, -1);
-    lv_obj_move_to_index(demo, -1);
-    lv_obj_enable_style_refresh(true);
-
-    /* get real max height */
-    lv_obj_update_layout(item->label_info);
-    int32_t height = lv_obj_get_height(item->label_info);
-    height = LV_MAX(height, ITEM_HEIGHT_MIN);
-    lv_obj_set_height(cont, height);
-    lv_obj_set_height(icon, height);
-}
-
-void SystemInfosView::apply_language() const {
-    lv_label_set_text(ui.work.label_name, i18n::text(i18n::TextId::SystemWorkTitle));
-    lv_label_set_text(ui.work.label_info, i18n::text(i18n::TextId::SystemWorkInfo));
-    lv_label_set_text(ui.gps.label_name, i18n::text(i18n::TextId::SystemGpsTitle));
-    lv_label_set_text(ui.gps.label_info, i18n::text(i18n::TextId::SystemGpsInfo));
-    lv_label_set_text(ui.wifi.label_name, i18n::text(i18n::TextId::SystemWifiTitle));
-    lv_label_set_text(ui.wifi.label_info, i18n::text(i18n::TextId::SystemWifiInfo));
-    lv_label_set_text(ui.battery.label_name, i18n::text(i18n::TextId::SystemBatteryTitle));
-    lv_label_set_text(ui.battery.label_info, i18n::text(i18n::TextId::SystemBatteryInfo));
-    lv_label_set_text(ui.storage.label_name, i18n::text(i18n::TextId::SystemStorageTitle));
-    lv_label_set_text(ui.storage.label_info, i18n::text(i18n::TextId::SystemStorageInfo));
-    lv_label_set_text(ui.system.label_name, i18n::text(i18n::TextId::SystemTitle));
-    lv_label_set_text(ui.system.label_info, i18n::text(i18n::TextId::SystemInfo));
-}
-
-void SystemInfosView::update(const SystemInfosState& state) const {
-    using i18n::TextId;
+void SystemInfosView::update(const SystemInfosState& state) {
+    Fields fields{};
     const char* na = i18n::text(TextId::NotAvailable);
-    const auto on_off = [](bool on) {
-        return i18n::text(on ? TextId::StatusOn : TextId::StatusOff);
+    switch (section_) {
+        case Section::Work: work_values(fields, state.work, na); break;
+        case Section::Gps: gps_values(fields, state.gnss, na); break;
+        case Section::Wifi: wifi_values(fields, state.wifi, compact_, na); break;
+        case Section::Battery: battery_values(fields, state.battery, na); break;
+        case Section::Storage: storage_values(fields, state.recorder, compact_, na); break;
+        case Section::System: system_values(fields, state, compact_, na); break;
+        case Section::Count: return;
+    }
+    const size_t count = sections[static_cast<size_t>(section_)].fields;
+    bool changed = relayout_;
+    for (size_t i = 0; i < count && !changed; ++i) {
+        const auto* label = rows_[i].value;
+        changed = std::strcmp(lv_label_get_text(label), fields[i].text) != 0
+                  || lv_obj_get_style_text_letter_space(label, LV_PART_MAIN) != fields[i].letter_space;
+    }
+    if (!changed)
+        return;
+    relayout_ = false;
+
+    struct RowLayout {
+        const lv_font_t* font;
+        bool stacked;
+        int height;
     };
-    if (state.work.valid) {
-        const char* ntrip = state.work.ntrip == hal::NtripRole::Server   ? i18n::text(TextId::NtripServer)
-                            : state.work.ntrip == hal::NtripRole::Client ? i18n::text(TextId::NtripClient)
-                                                                         : na;
-        app_label_set_text_fmt(
-            ui.work.label_data, "%s\n%s\n%s",
-            i18n::text(state.work.mode == hal::WorkMode::Rover ? TextId::WorkModeRover : TextId::WorkModeBase),
-            on_off(state.work.radio_on), ntrip);
-    } else {
-        app_label_set_text_fmt(ui.work.label_data, "%s\n%s\n%s", na, na, na);
+    std::array<RowLayout, rows_.size()> layout{};
+    const int content_height = LV_VER_RES - 10;
+    const int compact_height = lv_font_get_line_height(compact_);
+    const int large_height = lv_font_get_line_height(large_);
+    int total = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& field = fields[i];
+        auto& row = layout[i];
+        if (field.letter_space == 0 && measure(field.text, large_, 0).x <= value_width) {
+            row = {large_, false, large_height};
+        } else if (measure(field.text, compact_, field.letter_space).x <= value_width) {
+            row = {compact_, false, compact_height};
+        } else {
+            // 超宽值移到字段名下方，在整个右栏换行，文件名等标识符保持完整。
+            const int wrapped = measure(field.text, compact_, field.letter_space, full_width).y;
+            row = {compact_, true, compact_height + wrapped};
+        }
+        total += row.height;
     }
-    if (state.gnss.position_valid)
-        app_label_set_text_fmt(ui.gps.label_data, "%s\n%s\n%s m", app::Fixed(state.gnss.latitude, 6).c_str(),
-                              app::Fixed(state.gnss.longitude, 6).c_str(), app::Fixed(state.gnss.altitude, 2).c_str());
-    else
-        app_label_set_text_fmt(ui.gps.label_data, "%s\n%s\n%s", na, na, na);
-    const char* wifi_state = state.wifi.pending ? "..." : on_off(state.wifi.on);
-    if (state.wifi.valid)
-        app_label_set_text_fmt(ui.wifi.label_data, "%s-%s\n%s\n%u.%u.%u.%u", state.wifi.station ? "STA" : "AP",
-                              state.wifi.ssid.data(), wifi_state, state.wifi.ip[0], state.wifi.ip[1],
-                              state.wifi.ip[2], state.wifi.ip[3]);
-    else
-        app_label_set_text_fmt(ui.wifi.label_data, "%s\n%s\n%s", na, wifi_state, na);
-    if (state.battery.valid) {
-        const TextId charge = state.battery.external_power                         ? TextId::BatteryExternalPower
-                              : state.battery.charge == hal::ChargeState::NotCharging ? TextId::BatteryNotCharge
-                              : state.battery.charge == hal::ChargeState::Fast        ? TextId::BatteryFastCharge
-                                                                                    : TextId::BatteryNormalCharge;
-        app_label_set_text_fmt(ui.battery.label_data, "%s%%\n%s V\n%s °C\n%s",
-                              app::Fixed(state.battery.gauge_percent, 1).c_str(), app::Fixed(state.battery.voltage, 2).c_str(),
-                              app::Fixed(state.battery.temperature, 1).c_str(), i18n::text(charge));
-    } else {
-        app_label_set_text_fmt(ui.battery.label_data, "%s\n%s\n%s\n%s", na, na, na, na);
+    for (size_t i = count; i > 0 && total > content_height; --i) {
+        auto& row = layout[i - 1];
+        if (row.font == large_) {
+            total -= large_height - compact_height;
+            row = {compact_, false, compact_height};
+        }
     }
-    // 剩余空间与格式/间隔在停止时同样有效（与记录页一致）；文件名只在录制中有意义。
-    if (state.recorder.valid) {
-        char type[16], interval[16];
-        option_text(TextId::RecordTypeOptions, state.recorder.type, type, sizeof(type));
-        option_text(TextId::RecordIntervalOptions, state.recorder.interval, interval, sizeof(interval));
-        const bool named = state.recorder.recording && state.recorder.name[0];
-        app_label_set_text_fmt(ui.storage.label_data, "%s\n%s\n%s MB\n%s\n%s", on_off(state.recorder.recording),
-                              named ? state.recorder.name.data() : "-",
-                              app::Fixed(state.recorder.space_mb, 0).c_str(), type, interval);
-    } else {
-        app_label_set_text_fmt(ui.storage.label_data, "%s\n%s\n%s\n%s\n%s", na, na, na, na, na);
+    const int gap = std::max(0, std::min(8, (content_height - total) / static_cast<int>(count - 1)));
+    int y = (LV_VER_RES - total - gap * static_cast<int>(count - 1)) / 2;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& row = layout[i];
+        auto* name = rows_[i].name;
+        auto* value = rows_[i].value;
+        lv_obj_set_y(name, row.stacked ? y : y + (row.height - compact_height) / 2);
+        lv_obj_set_pos(value, row.stacked ? name_x : value_x, row.stacked ? y + compact_height : y);
+        lv_obj_set_width(value, row.stacked ? full_width : value_width);
+        if (lv_obj_get_style_text_font(value, LV_PART_MAIN) != row.font)
+            lv_obj_set_style_text_font(value, row.font, 0);
+        if (lv_obj_get_style_text_letter_space(value, LV_PART_MAIN) != fields[i].letter_space)
+            lv_obj_set_style_text_letter_space(value, fields[i].letter_space, 0);
+        set_text(value, fields[i].text);
+        y += row.height + gap;
     }
-    unsigned errors = 0;
-    for (const auto& result : state.init.results)
-        errors += result.status == DataProc::InitializationStatus::Failed;
-    const auto uptime = state.version.uptime_s;
-    app_label_set_text_fmt(ui.system.label_data, "%s\n%02u:%02u:%02u\n%u\n%s",
-                          state.version.firmware[0] ? state.version.firmware.data() : na, static_cast<unsigned>(uptime / 3600U),
-                          static_cast<unsigned>(uptime / 60U % 60U), static_cast<unsigned>(uptime % 60U), errors,
-                          state.version.build[0] ? state.version.build.data() : na);
 }

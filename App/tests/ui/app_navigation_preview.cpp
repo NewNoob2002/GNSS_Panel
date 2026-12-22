@@ -403,7 +403,7 @@ int main(int argc, char** argv) {
                 const char* label;
             } pages[] = {
                 {"Pages/WorkSettings", "TRIMTALK"}, {"Pages/RecordConfig", "XYZ"},
-                {"Pages/SystemInfos", "Firmware"},  {"Pages/SystemDash", "Language"},
+                {"Pages/SystemInfos", "Mode"},  {"Pages/SystemDash", "Language"},
                 {"Pages/StarMap", "SATELLITES"},    {"Pages/SaveConfig", "Powering off"},
             };
             for (const auto& page : pages) {
@@ -498,12 +498,11 @@ int main(int argc, char** argv) {
                     assert(!app.focused()); // 无可操作控件的静态页
                 }
                 if (infos) {
-                    lv_area_t hor_bar, ver_bar;
                     auto* badge = find_label(page_root, "DEMO");
-                    assert(badge);
-                    auto* scroller = lv_obj_get_parent(lv_obj_get_parent(badge));
-                    lv_obj_get_scrollbar_area(scroller, &hor_bar, &ver_bar);
-                    assert(ver_bar.x1 < ver_bar.x2 && object_coords(badge).x2 < ver_bar.x1);
+                    assert(badge && object_coords(badge).x1 > 0 && object_coords(badge).x2 < width_px);
+                    assert(!lv_obj_is_scrollable(page_root));
+                    assert(find_label(page_root, "2 / 6"));
+                    assert(find_label(page_root, "Latitude"));
                     assert(!find_label(page_root, i18n::text(i18n::TextId::InfoBrowseHint)));
                 }
                 if (std::strcmp(page.name, "Pages/SaveConfig") == 0) {
