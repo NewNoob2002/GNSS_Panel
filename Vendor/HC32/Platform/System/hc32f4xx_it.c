@@ -3,9 +3,9 @@
 #include "mcu_define.h"
 
 extern uint32_t __RamEnd[];
-#define RAM_START        0x1FFF8000UL
-#define EXCEPTION_FRAME  (8U * sizeof(uint32_t))
-#define SLOW_RESET_SPINS 10U /* 连续故障时复位前的停留时间，约 10 s */
+#define RAM_START          0x1FFF8000UL
+#define EXCEPTION_FRAME    (8U * sizeof(uint32_t))
+#define SLOW_RESET_SECONDS 10U /* 连续故障时复位前的停留时间；须明显小于外部看门狗 TPL5010 的约 60 s */
 
 /* 只在故障现场已保存后调用。停留期间不依赖中断和外设，GPIO 保持原状（主板不断电）。 */
 static void __attribute__((noreturn))
@@ -15,8 +15,12 @@ reset_after_fault(uint32_t consecutive_resets) {
         __BKPT(0);
     }
     if (consecutive_resets > FAULT_FAST_RESETS) {
-        for (uint32_t second = 0; second < SLOW_RESET_SPINS; ++second) {
-            for (volatile uint32_t i = SystemCoreClock / 8U; i != 0U; --i) {}
+        /* 用周期计数器计时：空转循环的速度随编译选项和 Flash 等待变化。故障可能早于 dwt_init，这里自行开启。 */
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+        for (uint32_t second = 0; second < SLOW_RESET_SECONDS; ++second) {
+            const uint32_t start = DWT->CYCCNT;
+            while (DWT->CYCCNT - start < SystemCoreClock) {}
         }
     }
     NVIC_SystemReset();
