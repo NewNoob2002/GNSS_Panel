@@ -36,6 +36,10 @@ class InputRouter {
     const lv_obj_t* confirm_focus_ = nullptr;
     lv_obj_t* pressed_ = nullptr;
     const char* pressed_page_ = nullptr;
+    /** @brief 有上一级的页面上，Function 单击先暂存，等双击窗口结束才切焦点，使双击只触发返回。 */
+    bool next_waiting_ = false;
+    uint64_t next_ms_ = 0;
+    App::InputAction poll_function(uint64_t now_ms, const dp::ButtonState& sample);
     /** @brief 按住 Power 连发：只在按下时所在的控件上生效，切页、取消或换焦点后须松手重按。 */
     enum class Repeat { Idle, Armed, Repeating, Blocked } repeat_ = Repeat::Idle;
     uint64_t repeat_ms_ = 0;

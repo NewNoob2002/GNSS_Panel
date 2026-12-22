@@ -296,15 +296,21 @@ void key_response(fixture::State& device) {
     assert(set_device(device));
     sample_keys(500);
 
-    // 子页面：慢速两次单击只切焦点，双击返回。
+    // 子页面：慢速两次单击只切焦点；双击只返回，全程不切焦点。
     tap(Key::Function);
     sample_keys(300);
     tap(Key::Function);
     sample_keys(300);
     assert(on_page("Pages/RecordConfig"));
+    auto* before_back = active->focused();
     tap(Key::Function);
-    assert(on_page("Pages/RecordConfig"));
-    tap(Key::Function);
+    assert(on_page("Pages/RecordConfig") && active->focused() == before_back);
+    active->on_key(Key::Function, true);
+    for (unsigned i = 0; i < 10; ++i) { // 第二击按得久，松手时已超出双击窗口，仍不得先切焦点。
+        sample_keys(30);
+        assert(on_page("Pages/RecordConfig") && active->focused() == before_back);
+    }
+    active->on_key(Key::Function, false);
     sample_keys(1000);
     assert(on_page("Pages/Dialplate") && device_requests == requests + 2);
 
@@ -313,8 +319,12 @@ void key_response(fixture::State& device) {
     tap(Key::Power);
     sample_keys(1000);
     assert(on_page("Pages/WorkSettings"));
+    auto* preset = active->focused();
     tap(Key::Function);
-    sample_keys(500);
+    assert(active->focused() == preset); // 等待双击窗口。
+    sample_keys(300);
+    assert(active->focused() != preset);
+    sample_keys(200);
     for (unsigned i = 1; i <= 3; ++i) {
         tap(Key::Power);
         char protocol[64];

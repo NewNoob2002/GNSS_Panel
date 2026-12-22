@@ -47,8 +47,10 @@ void InputRouter::dispatch_input(const InputAction action) {
         pressed_ = nullptr;
         pressed_page_ = nullptr;
     }
-    if (action == InputAction::NextFocus)
+    if (action == InputAction::NextFocus) {
+        confirm_page_ = nullptr; // 用户主动换焦点后，紧接着的确认是有意的。
         lv_group_focus_next(group_);
+    }
     else if (action == InputAction::PreviousFocus)
         lv_group_focus_prev(group_);
     else if (action == InputAction::Confirm || action == InputAction::Press) {
@@ -78,6 +80,7 @@ void InputRouter::cancel_input() {
     (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Both, false, true});
     key_page_ = current_page();
     pending_action_ = InputAction::None;
+    next_waiting_ = false;
     auto* pressed = pressed_;
     const auto* page = pressed_page_;
     /** @brief 指针按压由 LVGL 持有，单独 reset 不会发出 PRESS_LOST。 */
@@ -96,6 +99,7 @@ void InputRouter::cancel_input() {
 void InputRouter::cancel_keys() {
     (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel});
     repeat_ = Repeat::Blocked;
+    next_waiting_ = false;
     key_page_ = current_page();
     pending_action_ = InputAction::None;
 }
@@ -128,11 +132,15 @@ void InputRouter::poll_keys(uint64_t now_ms) {
         (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Power});
         return;
     }
+    /** @brief 长按确认进行中不接受 Function。 */
+    if (hold && pressed_)
+        next_waiting_ = false;
+    const auto function = hold && pressed_ ? InputAction::None : poll_function(now_ms, sample);
     if (hold) {
         /** @brief 回调已返回后再分发电平；冷启动 Power 已按住时仍须计时。 */
         dispatch_input(sample.power_held ? InputAction::Press : InputAction::Release);
-        if (sample.function != ButtonGesture::Action::None && !sample.power_held)
-            pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
+        if (function != InputAction::None && !sample.power_held)
+            pending_action_ = function;
         return;
     }
     if (poll_repeat(now_ms, sample.power_held,
@@ -144,8 +152,37 @@ void InputRouter::poll_keys(uint64_t now_ms) {
             return;
         confirm_ms_ = now_ms;
         pending_action_ = InputAction::Confirm;
-    } else if (sample.function != ButtonGesture::Action::None)
-        pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
+    } else if (function != InputAction::None)
+        pending_action_ = function;
+}
+
+App::InputAction InputRouter::poll_function(uint64_t now_ms, const dp::ButtonState& sample) {
+    /** @brief 双击窗口 250 ms 加去抖 20 ms：窗口末尾按下的第二击此时必已反映在 function_held 上。 */
+    constexpr uint64_t kWaitMs = 270;
+    if (sample.function == ButtonGesture::Action::Double) {
+        next_waiting_ = false;
+        return InputAction::Back;
+    }
+    if (next_waiting_ && sample.power_held) {
+        /** @brief 紧接着按下 Power：先切焦点再处理 Power，确认不能落在旧控件上。 */
+        next_waiting_ = false;
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Function});
+        dispatch_input(InputAction::NextFocus);
+        return InputAction::None;
+    }
+    if (sample.function == ButtonGesture::Action::Single) {
+        if (manager_.getStackDepth() <= 1)
+            return InputAction::NextFocus; // 根页面没有返回，不必等待。
+        const bool queued = next_waiting_;
+        next_waiting_ = true;
+        next_ms_ = now_ms;
+        return queued ? InputAction::NextFocus : InputAction::None;
+    }
+    if (next_waiting_ && !sample.function_held && now_ms > next_ms_ + kWaitMs) {
+        next_waiting_ = false;
+        return InputAction::NextFocus;
+    }
+    return InputAction::None;
 }
 
 /** @brief Function 按下时暂停：确认会清掉它的手势，使换焦点失灵。
