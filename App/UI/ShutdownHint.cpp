@@ -61,7 +61,7 @@ void ShutdownHint::create(uint16_t hold_ms) {
     lv_obj_set_size(track, kTrackWidth, kTrackHeight);
     lv_obj_align(track, LV_ALIGN_BOTTOM_MID, 0, -5);
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(track, style::kBorder, 0);
+    lv_obj_set_style_bg_color(track, style::kTrack, 0);
 
     passive(fill);
     lv_obj_set_size(fill, 0, kTrackHeight);

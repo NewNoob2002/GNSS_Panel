@@ -159,7 +159,7 @@ check_hint_text(lv_obj_t* label) {
 }
 
 void
-capture_hint(lv_display_t* display, const char* output, const char* name) {
+capture_frame(lv_display_t* display, const char* output, const char* name) {
     if (!output)
         return;
     lv_refr_now(display);
@@ -358,11 +358,11 @@ check_shutdown_hint_gestures(lv_display_t* display, const char* output) {
     run(900);
     assert(hint_progress(shutdown_hint()) > 50);
     check_hint_text(shutdown_hint());
-    capture_hint(display, output, "shutdown-hint-en");
+    capture_frame(display, output, "shutdown-hint-en");
     assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {i18n::Language::Russian}) == DataNode::RES_OK);
     run(60);
     check_hint_text(shutdown_hint());
-    capture_hint(display, output, "shutdown-hint-ru");
+    capture_frame(display, output, "shutdown-hint-ru");
     assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {i18n::Language::English}) == DataNode::RES_OK);
     function_key = false;
     run(5);
@@ -411,6 +411,12 @@ check_shutdown_hint_gestures(lv_display_t* display, const char* output) {
     App_Get()->cancel_input();
     assert(!shutdown_hint());
     run(100);
+    assert(!shutdown_hint());
+    // 只有 UI 采到一次松手时，HAL 仍把它视为同一次按压。
+    function_key = false;
+    run(5, false);
+    function_key = true;
+    run(5, false);
     assert(!shutdown_hint());
     function_key = false;
     run(400);
@@ -587,6 +593,18 @@ main(int argc, char** argv) {
             assert(App_Get()->focused() == lv_group_get_obj_by_index(group, 1));
             assert(find_text(root, i18n::text(i18n::TextId::SystemGpsTitle)));
             assert(find_text(root, "2 / 6"));
+            function_key = true;
+            run(1100);
+            assert(shutdown_hint() && find_text(root, "2 / 6"));
+            function_key = false;
+            run(400);
+            assert(!shutdown_hint() && on_page(name) && find_text(root, "2 / 6"));
+            function_key = true;
+            run(50);
+            function_key = false;
+            run(400);
+            assert(on_page(name) && find_text(root, "3 / 6"));
+            App_Get()->on_input(App::InputAction::PreviousFocus);
             App_Get()->on_input(App::InputAction::PreviousFocus);
             assert(App_Get()->focused() == first);
             assert(find_text(root, i18n::text(i18n::TextId::SystemWorkTitle)));
@@ -684,6 +702,7 @@ main(int argc, char** argv) {
     run(800);
     assert(on_page("Pages/WorkSettings") && !request.work_pending);
     assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::SelectChannel)));
+    capture_frame(display, argv[1], "work-settings-error-en");
     assert(App_Get()->back());
     run(800);
 
@@ -787,6 +806,7 @@ main(int argc, char** argv) {
     // 按键走固件路径：App_Update() 按 HAL::Key_PowerPressed() 电平轮询，弹窗打开时页面接管按下/松开。
     power_key = true;
     run(1000);
+    capture_frame(display, argv[1], "power-confirmation-en");
     power_key = false; // 未满 100% 松开：关闭弹窗，不准备关机，也不会被当作单击重新打开
     run(800);
     assert(find_text(App_Get()->focused(), i18n::text(i18n::TextId::PowerTitle)));

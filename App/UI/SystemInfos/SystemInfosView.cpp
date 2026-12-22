@@ -34,12 +34,8 @@ constexpr int name_x = 91, value_x = 158;
 constexpr int value_width = 128;
 constexpr int full_width = value_x - name_x + value_width;
 
-// 最长的定长字段为 BoardState::build；缺字形或不可打印字节以 0x 开头的十六进制保留原值。
-constexpr size_t field_capacity = 2 * sizeof(hal::BoardState::build) + 3;
-struct Field {
-    char text[field_capacity]{};
-    int letter_space = 0;
-};
+constexpr size_t field_capacity = 48;
+using Field = char[field_capacity];
 using Fields = std::array<Field, 5>;
 
 const char* on_off(bool value) {
@@ -51,53 +47,55 @@ void set_text(lv_obj_t* label, const char* text) {
         lv_label_set_text(label, text);
 }
 
-lv_point_t measure(const char* text, const lv_font_t* font, int spacing, int width = LV_COORD_MAX) {
+lv_point_t measure(const char* text, const lv_font_t* font, int width = LV_COORD_MAX) {
     lv_point_t size;
-    lv_text_get_size(&size, text, font, spacing, 0, width, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&size, text, font, 0, 0, width, LV_TEXT_FLAG_NONE);
     return size;
 }
 
-template <size_t N>
-void identifier(Field& field, const std::array<char, N>& input, const lv_font_t* font, const char* prefix = "") {
-    const size_t length = strnlen(input.data(), N);
-    const size_t prefix_length = std::strlen(prefix);
-    std::memcpy(field.text, prefix, prefix_length);
-    auto* output = field.text + prefix_length;
-    std::memcpy(output, input.data(), length);
+void copy_text(char* output, size_t capacity, const char* input) {
+    const size_t length = strnlen(input, capacity - 1);
+    std::memcpy(output, input, length);
     output[length] = '\0';
+}
 
-    for (uint32_t i = 0; i < length;) {
+template <size_t N>
+void identifier(Field& field, const std::array<char, N>& input, const char* fallback) {
+    static_assert(N < field_capacity);
+    const auto end = std::find(input.begin(), input.end(), '\0');
+    const bool printable = std::all_of(input.begin(), end, [](char c) { return c >= ' ' && c <= '~'; });
+    if (printable && end != input.begin()) {
+        const size_t length = static_cast<size_t>(end - input.begin());
+        std::memcpy(field, input.data(), length);
+        field[length] = '\0';
+    } else {
+        copy_text(field, sizeof(field), fallback);
+    }
+}
+
+bool has_ssid_glyphs(const char* name, const lv_font_t* font) {
+    for (uint32_t i = 0; name[i];) {
         const auto start = i;
-        const auto codepoint = lv_text_encoded_next(output, &i);
+        const auto codepoint = lv_text_encoded_next(name, &i);
         const unsigned encoded_size = codepoint < 0x80 ? 1 : codepoint < 0x800 ? 2 : codepoint < 0x10000 ? 3 : 4;
         lv_font_glyph_dsc_t glyph{};
-        if (i - start == encoded_size && codepoint >= ' ' && lv_font_get_glyph_dsc(font, &glyph, codepoint, 0)
-            && !glyph.is_placeholder)
-            continue;
-        constexpr char hex[] = "0123456789abcdef";
-        *output++ = '0';
-        *output++ = 'x';
-        for (size_t j = 0; j < length; ++j) {
-            const auto byte = static_cast<unsigned char>(input[j]);
-            *output++ = hex[byte >> 4];
-            *output++ = hex[byte & 15];
-        }
-        *output = '\0';
-        field.letter_space = -1;
-        return;
+        if (i - start != encoded_size || codepoint < ' ' || codepoint == 0x7f
+            || !lv_font_get_glyph_dsc(font, &glyph, codepoint, 0) || glyph.is_placeholder)
+            return false;
     }
+    return true;
 }
 
 // SSID 保留 STA/AP 前缀，从中间缩短，始终沿 UTF-8 码点边界保留两端。
 void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
-    if (measure(field.text, font, field.letter_space).x <= value_width)
+    if (measure(field, font).x <= value_width)
         return;
 
     std::array<uint32_t, field_capacity> offsets{};
     offsets[0] = prefix;
     size_t count = 0;
-    for (uint32_t i = prefix; field.text[i];) {
-        lv_text_encoded_next(field.text, &i);
+    for (uint32_t i = prefix; field[i];) {
+        lv_text_encoded_next(field, &i);
         offsets[++count] = i;
     }
     char shortened[field_capacity];
@@ -105,9 +103,9 @@ void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
         const size_t keep = count - removed;
         const auto head = offsets[(keep + 1) / 2];
         const auto tail = offsets[count - keep / 2];
-        std::snprintf(shortened, sizeof(shortened), "%.*s...%s", static_cast<int>(head), field.text, field.text + tail);
-        if (measure(shortened, font, field.letter_space).x <= value_width) {
-            std::strcpy(field.text, shortened);
+        std::snprintf(shortened, sizeof(shortened), "%.*s...%s", static_cast<int>(head), field, field + tail);
+        if (measure(shortened, font).x <= value_width) {
+            copy_text(field, sizeof(field), shortened);
             return;
         }
     }
@@ -116,7 +114,7 @@ void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
 template <typename... Texts>
 void copy_values(Fields& fields, Texts... texts) {
     size_t i = 0;
-    (std::strcpy(fields[i++].text, texts), ...);
+    (copy_text(fields[i++], field_capacity, texts), ...);
 }
 
 void work_values(Fields& fields, const hal::WorkState& work, const char* na) {
@@ -132,19 +130,25 @@ void work_values(Fields& fields, const hal::WorkState& work, const char* na) {
 void gps_values(Fields& fields, const hal::GNSSState& gnss, const char* na) {
     if (!gnss.position_valid)
         return copy_values(fields, na, na, na);
-    app::format_fixed(fields[0].text, field_capacity, gnss.latitude, 6);
-    app::format_fixed(fields[1].text, field_capacity, gnss.longitude, 6);
-    app::format_fixed(fields[2].text, field_capacity, gnss.altitude, 2, " m");
+    app::format_fixed(fields[0], field_capacity, gnss.latitude, 6);
+    app::format_fixed(fields[1], field_capacity, gnss.longitude, 6);
+    app::format_fixed(fields[2], field_capacity, gnss.altitude, 2, " m");
 }
 
 void wifi_values(Fields& fields, const hal::WifiState& wifi, const lv_font_t* font, const char* na) {
     const char* status = wifi.pending ? "..." : on_off(wifi.on);
     if (!wifi.valid)
         return copy_values(fields, na, status, na);
-    std::strcpy(fields[1].text, status);
-    identifier(fields[0], wifi.ssid, font, wifi.station ? "STA-" : "AP-");
-    shorten_ssid(fields[0], font, wifi.station ? 4 : 3);
-    std::snprintf(fields[2].text, field_capacity, "%u.%u.%u.%u", static_cast<unsigned>(wifi.ip[0]),
+    copy_text(fields[1], field_capacity, status);
+    const char* prefix = wifi.station ? "STA-" : "AP-";
+    const int length = static_cast<int>(strnlen(wifi.ssid.data(), wifi.ssid.size()));
+    std::snprintf(fields[0], field_capacity, "%s%.*s", prefix, length, wifi.ssid.data());
+    const auto prefix_length = static_cast<uint32_t>(std::strlen(prefix));
+    if (has_ssid_glyphs(fields[0] + prefix_length, font))
+        shorten_ssid(fields[0], font, prefix_length);
+    else
+        copy_text(fields[0], field_capacity, na);
+    std::snprintf(fields[2], field_capacity, "%u.%u.%u.%u", static_cast<unsigned>(wifi.ip[0]),
                   static_cast<unsigned>(wifi.ip[1]), static_cast<unsigned>(wifi.ip[2]),
                   static_cast<unsigned>(wifi.ip[3]));
 }
@@ -152,46 +156,40 @@ void wifi_values(Fields& fields, const hal::WifiState& wifi, const lv_font_t* fo
 void battery_values(Fields& fields, const hal::BatteryState& battery, const char* na) {
     if (!battery.valid)
         return copy_values(fields, na, na, na, na);
-    app::format_fixed(fields[0].text, field_capacity, battery.gauge_percent, 1, "%");
-    app::format_fixed(fields[1].text, field_capacity, battery.voltage, 2, " V");
-    app::format_fixed(fields[2].text, field_capacity, battery.temperature, 1, " °C");
+    app::format_fixed(fields[0], field_capacity, battery.gauge_percent, 1, "%");
+    app::format_fixed(fields[1], field_capacity, battery.voltage, 2, " V");
+    app::format_fixed(fields[2], field_capacity, battery.temperature, 1, " °C");
     const TextId charge = battery.external_power                         ? TextId::BatteryExternalPower
                           : battery.charge == hal::ChargeState::NotCharging ? TextId::BatteryNotCharge
                           : battery.charge == hal::ChargeState::Fast        ? TextId::BatteryFastCharge
                                                                             : TextId::BatteryNormalCharge;
-    std::strcpy(fields[3].text, i18n::text(charge));
+    copy_text(fields[3], field_capacity, i18n::text(charge));
 }
 
-void storage_values(Fields& fields, const hal::RecorderState& recorder, const lv_font_t* font, const char* na) {
+void storage_values(Fields& fields, const hal::RecorderState& recorder, const char* na) {
     if (!recorder.valid)
         return copy_values(fields, na, na, na, na, na);
-    std::strcpy(fields[0].text, on_off(recorder.recording));
+    copy_text(fields[0], field_capacity, on_off(recorder.recording));
     if (recorder.recording && recorder.name[0])
-        identifier(fields[1], recorder.name, font);
+        identifier(fields[1], recorder.name, na);
     else
-        std::strcpy(fields[1].text, "-");
-    app::format_fixed(fields[2].text, field_capacity, recorder.space_mb, 0, " MB");
-    i18n::option_text(TextId::RecordTypeOptions, recorder.type, fields[3].text, field_capacity);
-    i18n::option_text(TextId::RecordIntervalOptions, recorder.interval, fields[4].text, field_capacity);
+        copy_text(fields[1], field_capacity, "-");
+    app::format_fixed(fields[2], field_capacity, recorder.space_mb, 0, " MB");
+    i18n::option_text(TextId::RecordTypeOptions, recorder.type, fields[3], field_capacity);
+    i18n::option_text(TextId::RecordIntervalOptions, recorder.interval, fields[4], field_capacity);
 }
 
-void system_values(Fields& fields, const SystemInfosState& state, const lv_font_t* font, const char* na) {
+void system_values(Fields& fields, const SystemInfosState& state, const char* na) {
     const auto& board = state.version;
-    if (board.firmware[0])
-        identifier(fields[0], board.firmware, font);
-    else
-        std::strcpy(fields[0].text, na);
+    identifier(fields[0], board.firmware, na);
     const auto uptime = board.uptime_s;
-    std::snprintf(fields[1].text, field_capacity, "%02u:%02u:%02u", static_cast<unsigned>(uptime / 3600U),
+    std::snprintf(fields[1], field_capacity, "%02u:%02u:%02u", static_cast<unsigned>(uptime / 3600U),
                   static_cast<unsigned>(uptime / 60U % 60U), static_cast<unsigned>(uptime % 60U));
     unsigned errors = 0;
     for (const auto& result : state.init.results)
         errors += result.status == DataProc::InitializationStatus::Failed;
-    std::snprintf(fields[2].text, field_capacity, "%u", errors);
-    if (board.build[0])
-        identifier(fields[3], board.build, font);
-    else
-        std::strcpy(fields[3].text, na);
+    std::snprintf(fields[2], field_capacity, "%u", errors);
+    identifier(fields[3], board.build, na);
 }
 } // namespace
 
@@ -230,7 +228,7 @@ void SystemInfosView::create(lv_obj_t* root) {
         auto* segment = style::box(root, rail_x + 9 + 10 * i, 111, 6, 3, true);
         lv_obj_set_style_radius(segment, 1, 0);
         lv_obj_set_style_bg_opa(segment, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(segment, style::kBorder, 0);
+        lv_obj_set_style_bg_color(segment, style::kTrack, 0);
         lv_obj_set_style_bg_color(segment, style::kAccent, LV_STATE_FOCUSED);
         lv_obj_set_event_bubble(segment, true);
         lv_obj_add_event_cb(segment, on_focus, LV_EVENT_FOCUSED, this);
@@ -328,16 +326,15 @@ void SystemInfosView::update(const SystemInfosState& state) {
         case Section::Gps: gps_values(fields, state.gnss, na); break;
         case Section::Wifi: wifi_values(fields, state.wifi, compact_, na); break;
         case Section::Battery: battery_values(fields, state.battery, na); break;
-        case Section::Storage: storage_values(fields, state.recorder, compact_, na); break;
-        case Section::System: system_values(fields, state, compact_, na); break;
+        case Section::Storage: storage_values(fields, state.recorder, na); break;
+        case Section::System: system_values(fields, state, na); break;
         case Section::Count: return;
     }
     const size_t count = sections[static_cast<size_t>(section_)].fields;
     bool changed = relayout_;
     for (size_t i = 0; i < count && !changed; ++i) {
         const auto* label = rows_[i].value;
-        changed = std::strcmp(lv_label_get_text(label), fields[i].text) != 0
-                  || lv_obj_get_style_text_letter_space(label, LV_PART_MAIN) != fields[i].letter_space;
+        changed = std::strcmp(lv_label_get_text(label), fields[i]) != 0;
     }
     if (!changed)
         return;
@@ -349,33 +346,36 @@ void SystemInfosView::update(const SystemInfosState& state) {
         int height;
     };
     std::array<RowLayout, rows_.size()> layout{};
-    const int content_height = LV_VER_RES - 10;
+    // 留出右栏上下空隙，并在紧凑布局中保留基本的行间距。
+    const int content_height = LV_VER_RES - 22;
+    const int gaps = static_cast<int>(count - 1);
+    constexpr int min_gap = 3, max_gap = 8;
     const int compact_height = lv_font_get_line_height(compact_);
     const int large_height = lv_font_get_line_height(large_);
     int total = 0;
     for (size_t i = 0; i < count; ++i) {
         const auto& field = fields[i];
         auto& row = layout[i];
-        if (field.letter_space == 0 && measure(field.text, large_, 0).x <= value_width) {
+        if (measure(field, large_).x <= value_width) {
             row = {large_, false, large_height};
-        } else if (measure(field.text, compact_, field.letter_space).x <= value_width) {
+        } else if (measure(field, compact_).x <= value_width) {
             row = {compact_, false, compact_height};
         } else {
             // 超宽值移到字段名下方，在整个右栏换行，文件名等标识符保持完整。
-            const int wrapped = measure(field.text, compact_, field.letter_space, full_width).y;
+            const int wrapped = measure(field, compact_, full_width).y;
             row = {compact_, true, compact_height + wrapped};
         }
         total += row.height;
     }
-    for (size_t i = count; i > 0 && total > content_height; --i) {
+    for (size_t i = count; i > 0 && total + min_gap * gaps > content_height; --i) {
         auto& row = layout[i - 1];
         if (row.font == large_) {
             total -= large_height - compact_height;
             row = {compact_, false, compact_height};
         }
     }
-    const int gap = std::max(0, std::min(8, (content_height - total) / static_cast<int>(count - 1)));
-    int y = (LV_VER_RES - total - gap * static_cast<int>(count - 1)) / 2;
+    const int gap = std::max(0, std::min(max_gap, (content_height - total) / gaps));
+    int y = (LV_VER_RES - total - gap * gaps) / 2;
     for (size_t i = 0; i < count; ++i) {
         const auto& row = layout[i];
         auto* name = rows_[i].name;
@@ -385,9 +385,7 @@ void SystemInfosView::update(const SystemInfosState& state) {
         lv_obj_set_width(value, row.stacked ? full_width : value_width);
         if (lv_obj_get_style_text_font(value, LV_PART_MAIN) != row.font)
             lv_obj_set_style_text_font(value, row.font, 0);
-        if (lv_obj_get_style_text_letter_space(value, LV_PART_MAIN) != fields[i].letter_space)
-            lv_obj_set_style_text_letter_space(value, fields[i].letter_space, 0);
-        set_text(value, fields[i].text);
+        set_text(value, fields[i]);
         y += row.height + gap;
     }
 }

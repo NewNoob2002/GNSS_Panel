@@ -270,6 +270,8 @@ void check_infos_page(unsigned page) {
                              lv_obj_get_height(object), area.y2);
             assert(extent.x <= lv_obj_get_width(object) && extent.y <= lv_obj_get_height(object));
             assert(area.y2 <= height - 6);
+            if (area.x1 >= 91 && (page == 3 || page == 4))
+                assert(area.y1 >= 10 && area.y2 <= height - 11);
             checked.push_back(object);
         } else if (lv_obj_check_type(object, &lv_image_class) || lv_obj_get_group(object) == group) {
             checked.push_back(object);
@@ -284,7 +286,7 @@ void check_infos_page(unsigned page) {
         assert(area.x1 > rail_area.x1 + 1 && area.x2 < rail_area.x2 - 1);
         assert(area.y1 > page_area.y2 && area.y2 < rail_area.y2 - 1);
         assert(lv_color_eq(lv_obj_get_style_bg_color(segment, LV_PART_MAIN),
-                           i == page ? page::style::kAccent : page::style::kBorder));
+                           i == page ? page::style::kAccent : page::style::kTrack));
     }
     for (size_t i = 0; i < checked.size(); ++i) {
         const auto a = object_coords(checked[i]);
@@ -389,6 +391,12 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
                     shortened = true;
             }
             assert(shortened);
+            std::strcpy(demo.wifi.ssid.data(), "База");
+            advance(1400);
+            expect_infos_values({"STA-База"});
+            std::strcpy(demo.wifi.ssid.data(), "\xe6\xb5\x8b");
+            advance(1400);
+            expect_infos_values({na, "255.255.255.255"});
             demo.wifi.valid = false;
             demo.wifi.pending = true;
             advance(1400);
@@ -415,7 +423,7 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             expect_infos_values({i18n::text(i18n::TextId::StatusOn), wide_file.c_str(), displayed_space, "Rinex", interval});
             std::strcpy(demo.recorder.name.data(), "a\xe6\xb5\x8b\xff");
             advance(1400);
-            expect_infos_values({"0x61e6b58bff"});
+            expect_infos_values({na});
             assert(!label(lv_screen_active(), wide_file.c_str()));
             demo.recorder.recording = demo.recorder.reported_recording = false;
             demo.recorder.space_mb = std::numeric_limits<float>::max();
@@ -433,9 +441,8 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             demo.board.firmware.back() = demo.board.build.back() = '\0';
             advance(1400);
             check_infos_page(5);
-            const std::string hex_firmware = "0x" + std::string(30, 'f');
-            const std::string hex_build = "0x" + std::string(46, 'f');
-            expect_infos_values({hex_firmware.c_str(), "1193046:28:15", "0", hex_build.c_str()});
+            expect_infos_values({"1193046:28:15", "0"});
+            assert(count_infos_value(root, na) == 2);
             demo.board.firmware[0] = demo.board.build[0] = '\0';
             advance(1400);
             assert(count_infos_value(root, na) == 2);
@@ -1046,8 +1053,7 @@ void check_saveconfig_spinner(lv_obj_t* ring, lv_anim_exec_xcb_t countdown) {
     auto* icon = lv_obj_get_child(ring, 2);
     assert(!lv_obj_is_hidden(icon));
     assert(lv_image_get_src(icon) == resource_pool::get_image("ui_power_large"));
-    assert(lv_color_to_u32(lv_obj_get_style_image_recolor(icon, LV_PART_MAIN))
-           == lv_color_to_u32(page::style::kDanger));
+    assert(lv_color_eq(lv_obj_get_style_image_recolor(icon, LV_PART_MAIN), page::style::kDangerText));
     lv_obj_update_layout(ring);
     assert(lv_obj_get_x(icon) * 2 + lv_obj_get_width(icon) == lv_obj_get_width(ring));
     assert(lv_obj_get_y(icon) * 2 + lv_obj_get_height(icon) == lv_obj_get_height(ring));

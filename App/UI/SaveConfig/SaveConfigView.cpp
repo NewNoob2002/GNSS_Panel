@@ -9,10 +9,10 @@ void SaveConfigView::create(lv_obj_t* root) {
     const auto* large = resource_pool::get_font("oswaldBold_18");
     ring_ = style::ring(root, 14, 34, 84, 5, style::kDanger);
     lv_arc_set_range(ring_, 0, 1000);
-    icon_ = settings_style::icon(ring_, "ui_power", 34, 14, style::kDanger);
+    icon_ = settings_style::icon(ring_, "ui_power", 34, 14, style::kDangerText);
     seconds_ = style::label(ring_, resource_pool::get_font("rajdhaniBold_40"), 10, 40, 64);
     lv_obj_set_style_text_align(seconds_, LV_TEXT_ALIGN_CENTER, 0);
-    shutdown_icon_ = settings_style::icon(ring_, "ui_power_large", 26, 26, style::kDanger);
+    shutdown_icon_ = settings_style::icon(ring_, "ui_power_large", 26, 26, style::kDangerText);
     settings_style::set_visible(shutdown_icon_, false);
     lv_obj_set_user_data(ring_, this);
     set_progress(ring_, 0);
@@ -101,8 +101,9 @@ void SaveConfigView::update(const SaveConfigState& state) {
     const auto color = restart ? style::kAccent : style::kDanger;
     if (lv_color_to_u32(lv_obj_get_style_arc_color(ring_, LV_PART_INDICATOR)) != lv_color_to_u32(color))
         lv_obj_set_style_arc_color(ring_, color, LV_PART_INDICATOR);
-    settings_style::set_recolor(icon_, color);
-    settings_style::set_text_color(action_, restart ? style::kAccent : style::kDangerText);
+    const auto action_color = restart ? style::kAccent : style::kDangerText;
+    settings_style::set_recolor(icon_, action_color);
+    settings_style::set_text_color(action_, action_color);
     settings_style::set_text(action_,
                              i18n::text(restart ? TextId::SaveConfigRestarting : TextId::SaveConfigPoweringOff));
     auto headline = TextId::SaveConfigWarning;

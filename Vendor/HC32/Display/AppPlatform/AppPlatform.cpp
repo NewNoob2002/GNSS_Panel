@@ -48,12 +48,16 @@ hal::manager() {
 
 hal::Capabilities
 StatusDevice::capabilities() {
-    return {.simulated = false,
-            .reboot_available = false, // HC32 产品不提供重启
-            .wifi_available = PRODUCT_SHUTDOWN_WIFI_BUTTON != 0,
-            .star_map = PRODUCT_PAGE_STAR_MAP != 0,
-            .record_settings = PRODUCT_RECORD_SETTINGS != 0,
-            .forced_shutdown_hold_ms = HAL::kForcedShutdownHoldMs};
+    return {
+        .simulated = false,
+        .reboot_available = false, // HC32 产品不提供重启
+        .wifi_available = PRODUCT_SHUTDOWN_WIFI_BUTTON != 0,
+        .star_map = PRODUCT_PAGE_STAR_MAP != 0,
+        .record_settings = PRODUCT_RECORD_SETTINGS != 0,
+#if !defined(LVGL_SIMULATOR)
+        .forced_shutdown_hold_ms = HAL::kForcedShutdownHoldMs,
+#endif
+    };
 }
 
 #if !defined(LVGL_SIMULATOR)

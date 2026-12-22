@@ -20,7 +20,6 @@ void Key_ProductInit();
 void Key_ProductUpdate();
 bool Key_PowerPressed();
 bool Key_FunctionPressed();
-uint32_t Key_FunctionHeldMs(uint32_t now);
 bool I2C_ProbeDevice(unsigned char address);
 void Display_SetBrightness(uint8_t value);
 } // namespace HAL

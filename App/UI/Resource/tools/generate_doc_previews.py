@@ -152,7 +152,7 @@ def main() -> None:
 
     pages = shots / "pages"
     startup = shots / "startup"
-    dialplate = shots / "dialplate/focus-3.ppm"
+    dialplate = shots / "dialplate/focus-0.ppm"
     infos = pages / "SystemInfos-Reopen-en.ppm"
     output = ROOT / "docs/images"
     output.mkdir(exist_ok=True)
