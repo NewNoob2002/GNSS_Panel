@@ -977,11 +977,12 @@ main(int argc, char** argv) {
     lv_mem_monitor_t memory;
     lv_mem_monitor(&memory);
     assert(memory.free_biggest_size > 1024);
-    void* reservations[32];
+    void* reservations[128];
     size_t count = 0;
     while (memory.free_biggest_size > 1024) {
         assert(count < sizeof(reservations) / sizeof(reservations[0]));
-        reservations[count] = lv_malloc(memory.free_biggest_size - 512);
+        // TLSF 按档位向上取整，接近整块的申请可能失败；取一半必定可用，逐步压到 1 KiB 以内。
+        reservations[count] = lv_malloc(memory.free_biggest_size / 2);
         assert(reservations[count]);
         ++count;
         lv_mem_monitor(&memory);

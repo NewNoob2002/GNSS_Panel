@@ -227,6 +227,17 @@ void expect_infos_values(std::initializer_list<const char*> values) {
     }
 }
 
+/** 递归收集可见控件；翻页内容位于裁剪窗口内，只看根页面的直接子控件会漏检。 */
+void visible_objects(lv_obj_t* object, std::vector<lv_obj_t*>& result) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i) {
+        auto* child = lv_obj_get_child(object, static_cast<int32_t>(i));
+        if (lv_obj_is_hidden(child))
+            continue;
+        result.push_back(child);
+        visible_objects(child, result);
+    }
+}
+
 void check_infos_page(unsigned page) {
     assert(std::strcmp(active->current_page(), "Pages/SystemInfos") == 0);
     lv_obj_update_layout(lv_screen_active());
@@ -248,10 +259,19 @@ void check_infos_page(unsigned page) {
     }
     lv_obj_t* rail = nullptr;
     std::vector<lv_obj_t*> checked;
-    for (uint32_t index = 0; index < lv_obj_get_child_count(root); ++index) {
-        auto* object = lv_obj_get_child(root, index);
-        if (lv_obj_is_hidden(object))
-            continue;
+    std::vector<lv_obj_t*> objects;
+    visible_objects(root, objects);
+    unsigned labels = 0;
+    for (auto* object : objects) {
+        // 静止时内容不得被裁剪窗口切掉。
+        if (lv_obj_check_type(object, &lv_label_class) || lv_obj_check_type(object, &lv_image_class)) {
+            const auto area = object_coords(object);
+            for (auto* parent = lv_obj_get_parent(object); parent != root; parent = lv_obj_get_parent(parent)) {
+                const auto window = object_coords(parent);
+                assert(area.x1 >= window.x1 && area.x2 <= window.x2 && area.y1 >= window.y1 && area.y2 <= window.y2);
+            }
+            labels += lv_obj_check_type(object, &lv_label_class);
+        }
         if (lv_obj_get_style_border_width(object, LV_PART_MAIN) == 2
             && lv_color_eq(lv_obj_get_style_border_color(object, LV_PART_MAIN), page::style::kAccent))
             rail = object;
@@ -273,20 +293,27 @@ void check_infos_page(unsigned page) {
             if (area.x1 >= 91 && (page == 3 || page == 4))
                 assert(area.y1 >= 10 && area.y2 <= height - 11);
             checked.push_back(object);
-        } else if (lv_obj_check_type(object, &lv_image_class) || lv_obj_get_group(object) == group) {
+        } else if (lv_obj_check_type(object, &lv_image_class)) {
             checked.push_back(object);
         }
     }
     assert(rail);
+    assert(labels >= 3 + 2 * 3); // DEMO、标题、页码，加至少三组字段。
     const auto rail_area = object_coords(rail);
     const auto page_area = object_coords(page_number);
-    for (unsigned i = 0; i < lv_group_get_obj_count(group); ++i) {
-        auto* segment = lv_group_get_obj_by_index(group, static_cast<int32_t>(i));
-        const auto area = object_coords(segment);
+    std::vector<lv_obj_t*> segments;
+    for (auto* object : objects)
+        if (lv_obj_get_parent(object) == rail && lv_obj_get_width(object) == 6 && lv_obj_get_height(object) == 3)
+            segments.push_back(object);
+    assert(segments.size() == std::size(inventory_titles));
+    for (size_t i = 0; i < segments.size(); ++i) {
+        const auto area = object_coords(segments[i]);
         assert(area.x1 > rail_area.x1 + 1 && area.x2 < rail_area.x2 - 1);
+        assert(i == 0 || area.x1 > object_coords(segments[i - 1]).x2);
         assert(area.y1 > page_area.y2 && area.y2 < rail_area.y2 - 1);
-        assert(lv_color_eq(lv_obj_get_style_bg_color(segment, LV_PART_MAIN),
+        assert(lv_color_eq(lv_obj_get_style_bg_color(segments[i], LV_PART_MAIN),
                            i == page ? page::style::kAccent : page::style::kTrack));
+        checked.push_back(segments[i]);
     }
     for (size_t i = 0; i < checked.size(); ++i) {
         const auto a = object_coords(checked[i]);
@@ -310,6 +337,54 @@ unsigned count_infos_value(lv_obj_t* object, const char* text) {
     for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
         count += count_infos_value(lv_obj_get_child(object, i), text);
     return count;
+}
+
+/** 翻一页并逐帧检查：新旧两张卡片同向滚动、首尾相接，新页标题卡由宽弹性收窄且压过头再回弹、旧页展开，
+ * 页码随卡片移动、不压住标题，结束后只剩新页。 */
+void check_infos_slide(unsigned from, bool forward) {
+    constexpr unsigned count = std::size(inventory_titles);
+    const unsigned to = (from + (forward ? 1 : count - 1)) % count;
+    check_infos_page(from);
+    auto* root = lv_obj_get_parent(active->focused());
+    auto* old_title = label(root, i18n::text(inventory_titles[from]));
+    const int rest = object_coords(old_title).y1;
+    active->on_input(forward ? App::InputAction::NextFocus : App::InputAction::PreviousFocus);
+    char number[12];
+    std::snprintf(number, sizeof(number), "%u / %u", to + 1, count);
+    auto* page_number = label(root, number);
+    auto* new_title = label(root, i18n::text(inventory_titles[to]));
+    assert(page_number && new_title && new_title != old_title);
+    lv_obj_update_layout(root);
+    const int number_gap = object_coords(page_number).y1 - object_coords(new_title).y1;
+    const int sign = forward ? 1 : -1;
+    int offset = sign * (object_coords(new_title).y1 - rest);
+    const int distance = offset;
+    assert(distance > 90); // 从窗口之外进入，而不是原地替换。
+    auto* new_rail = lv_obj_get_parent(new_title);
+    auto* old_rail = lv_obj_get_parent(old_title);
+    constexpr int narrow = 74, wide = 268;
+    int narrowest = lv_obj_get_width(new_rail), widest = 0;
+    assert(narrowest > wide - 20); // 新页从近整屏宽开始。
+    unsigned moving = 0;
+    for (unsigned elapsed = 0; elapsed < 600; elapsed += 10) {
+        advance(10);
+        lv_obj_update_layout(root); // 坐标在布局后才更新。
+        const int next = sign * (object_coords(new_title).y1 - rest);
+        assert(next <= offset && next >= 0);
+        offset = next;
+        assert(object_coords(page_number).y1 - object_coords(new_title).y1 == number_gap);
+        if (offset > 0) {
+            ++moving;
+            assert(!lv_obj_is_hidden(lv_obj_get_parent(old_rail)));
+            narrowest = std::min(narrowest, static_cast<int>(lv_obj_get_width(new_rail)));
+            widest = std::max(widest, static_cast<int>(lv_obj_get_width(old_rail)));
+            assert(object_coords(new_title).y1 - object_coords(old_title).y1 == sign * distance);
+        }
+    }
+    assert(moving >= 20 && offset == 0);
+    assert(narrowest < narrow && narrowest > narrow - 16 && widest > wide && widest < wide + 16);
+    assert(lv_obj_get_width(new_rail) == narrow);
+    check_infos_page(to);
 }
 
 void system_infos_scenarios(lv_display_t* display, const std::string& output) {
@@ -381,9 +456,10 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             assert(!label(lv_screen_active(), ("STA-" + wide_ssid).c_str()));
             auto* root = lv_obj_get_parent(app.focused());
             bool shortened = false;
-            for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
-                auto* object = lv_obj_get_child(root, i);
-                if (!lv_obj_check_type(object, &lv_label_class) || lv_obj_is_hidden(object))
+            std::vector<lv_obj_t*> objects;
+            visible_objects(root, objects);
+            for (auto* object : objects) {
+                if (!lv_obj_check_type(object, &lv_label_class))
                     continue;
                 const std::string value = lv_label_get_text(object);
                 if (value.find("STA-WIDE") == 0 && value.find("...") != std::string::npos
@@ -483,8 +559,26 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
                 capture(display, output, "SystemInfos-Final-" + std::to_string(page) + suffix, false);
                 input(App::InputAction::NextFocus);
             }
-            check_infos_page(0);
-            product_click(App::Key::Power);
+            for (unsigned page = 0; page < std::size(inventory_titles); ++page)
+                check_infos_slide(page, true);
+            check_infos_slide(0, false);
+            check_infos_slide(5, false);
+            check_infos_slide(4, true);
+            check_infos_slide(5, true);
+            // 滑动中继续翻页、反向翻页：从最新一页落位；滑动中返回不得残留动画。
+            app.on_input(App::InputAction::NextFocus);
+            advance(80);
+            app.on_input(App::InputAction::NextFocus);
+            advance(80);
+            app.on_input(App::InputAction::PreviousFocus);
+            advance(400);
+            check_infos_page(1);
+            app.on_input(App::InputAction::NextFocus);
+            advance(80);
+            app.on_input(App::InputAction::Confirm);
+            advance(700);
+            assert(std::strcmp(app.current_page(), "Pages/Startup") == 0);
+            assert(!DataProc::Broker()->search("SystemInfosModel"));
         }
 
         lv_mem_monitor_t warm{};
@@ -504,7 +598,8 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
                 warm = pool;
             if (visit > 3) {
                 assert(pool.used_cnt == warm.used_cnt);
-                assert(pool.free_size == warm.free_size);
+                // 块数必须完全一致；时钟等文字长度变化会让剩余字节小幅波动，多泄漏一块则块数必然增加。
+                assert(pool.free_size + 64 >= warm.free_size);
             }
         }
     }

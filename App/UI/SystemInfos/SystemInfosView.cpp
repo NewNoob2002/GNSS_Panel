@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <tuple>
 #include "FixedFormat.h"
 #include "I18n.h"
 #include "UI/Common/PageStyle.h"
@@ -33,6 +34,16 @@ constexpr int rail_x = 8, rail_width = 74;
 constexpr int name_x = 91, value_x = 158;
 constexpr int value_width = 128;
 constexpr int full_width = value_x - name_x + value_width;
+constexpr int card_y = 4, card_gap = 2, rail_y = 6;
+// 翻页沿用旧版列表的手感：整卡滚动为 LVGL 滚动动画的 400 ms 减速，标题卡在近整屏宽与收窄之间
+// 以 200 ms overshoot 曲线变化，先压过头再弹回。
+constexpr int rail_wide = 268;
+constexpr uint32_t scroll_ms = 400, squeeze_ms = 200;
+constexpr int32_t squeeze_range = 1024;
+
+int scroll_distance() {
+    return LV_VER_RES - 2 * card_y + card_gap;
+}
 
 constexpr size_t field_capacity = 48;
 using Field = char[field_capacity];
@@ -199,55 +210,72 @@ void SystemInfosView::create(lv_obj_t* root) {
     compact_ = resource_pool::get_font("oswaldBold_12");
     large_ = resource_pool::get_font("oswaldBold_18");
 
-    auto* panel = style::box(root, 0, 4, LV_HOR_RES, LV_VER_RES - 8);
-    style::panel(panel);
-    auto* rail = style::box(root, rail_x, 6, rail_width, LV_VER_RES - 12);
-    lv_obj_set_style_radius(rail, 9, 0);
-    lv_obj_set_style_bg_color(rail, style::kPanel, 0);
-    lv_obj_set_style_bg_grad_color(rail, style::kCard, 0);
-    lv_obj_set_style_bg_grad_dir(rail, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(rail, style::kAccent, 0);
-    lv_obj_set_style_border_width(rail, 2, 0);
+    for (auto& sheet : sheets_)
+        create_sheet(sheet, root);
+    active_ = 0;
+    lv_obj_set_hidden(sheets_[1].card, true);
 
-    icon_ = lv_image_create(root);
-    lv_obj_set_style_image_recolor(icon_, style::kInfo, 0);
-    lv_obj_set_style_image_recolor_opa(icon_, LV_OPA_COVER, 0);
-
-    auto* demo = style::mark_demo(style::label(root, compact_, rail_x + 2, 8, rail_width - 4));
-    lv_obj_set_style_text_color(demo, style::kMuted, 0);
-    lv_obj_set_style_text_align(demo, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text_static(demo, "DEMO");
-    title_ = style::label(root, large_, rail_x + 2, 70, rail_width - 4);
-    lv_obj_set_style_text_align(title_, LV_TEXT_ALIGN_CENTER, 0);
-    number_ = style::label(root, compact_, rail_x + 2, 93, rail_width - 4);
-    lv_obj_set_style_text_color(number_, style::kAccent, 0);
-    lv_obj_set_style_text_align(number_, LV_TEXT_ALIGN_CENTER, 0);
-
-    for (size_t i = 0; i < segments_.size(); ++i) {
-        auto* segment = style::box(root, rail_x + 9 + 10 * i, 111, 6, 3, true);
-        lv_obj_set_style_radius(segment, 1, 0);
-        lv_obj_set_style_bg_opa(segment, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(segment, style::kTrack, 0);
-        lv_obj_set_style_bg_color(segment, style::kAccent, LV_STATE_FOCUSED);
-        lv_obj_set_event_bubble(segment, true);
-        lv_obj_add_event_cb(segment, on_focus, LV_EVENT_FOCUSED, this);
-        segments_[i] = segment;
+    for (auto*& stop : stops_) {
+        stop = style::box(root, 0, 0, 1, 1, true);
+        lv_obj_set_event_bubble(stop, true);
+        lv_obj_add_event_cb(stop, on_focus, LV_EVENT_FOCUSED, this);
     }
 
-    for (auto& row : rows_) {
-        row.name = style::label(root, compact_, name_x, 0, value_x - name_x - 3);
+    section_ = Section::Count;
+    select(Section::Work, false);
+}
+
+void SystemInfosView::create_sheet(Sheet& sheet, lv_obj_t* root) const {
+    sheet.card = style::box(root, 0, card_y, LV_HOR_RES, LV_VER_RES - 2 * card_y);
+    style::panel(sheet.card);
+    for (auto& row : sheet.rows) {
+        row.name = style::label(sheet.card, compact_, name_x, 0, value_x - name_x - 3);
         lv_obj_set_style_text_color(row.name, style::kMuted, 0);
-        row.value = style::label(root, large_, value_x, 0, value_width);
+        row.value = style::label(sheet.card, large_, value_x, 0, value_width);
         lv_label_set_long_mode(row.value, LV_LABEL_LONG_MODE_WRAP);
     }
-    section_ = Section::Count;
-    select(Section::Work);
+    // 标题卡在字段之上：展开时盖住字段，收窄时让出右栏。
+    constexpr int border = 2;
+    sheet.rail = style::box(sheet.card, rail_x, rail_y - card_y, rail_width, LV_VER_RES - 2 * rail_y);
+    lv_obj_set_style_radius(sheet.rail, 9, 0);
+    lv_obj_set_style_bg_color(sheet.rail, style::kPanel, 0);
+    lv_obj_set_style_bg_grad_color(sheet.rail, style::kCard, 0);
+    lv_obj_set_style_bg_grad_dir(sheet.rail, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(sheet.rail, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(sheet.rail, style::kAccent, 0);
+    lv_obj_set_style_border_width(sheet.rail, border, 0);
+    // 图标与标题始终在标题卡内水平居中，随宽度变化移动。
+    sheet.icon = lv_image_create(sheet.rail);
+    lv_obj_set_style_image_recolor(sheet.icon, style::kInfo, 0);
+    lv_obj_set_style_image_recolor_opa(sheet.icon, LV_OPA_COVER, 0);
+    sheet.title = style::label(sheet.rail, large_, 0, 0, rail_width - 2 * border);
+    lv_obj_set_style_text_align(sheet.title, LV_TEXT_ALIGN_CENTER, 0);
+    constexpr int origin = rail_y + border;
+    lv_obj_align(sheet.title, LV_ALIGN_TOP_MID, 0, 70 - origin);
+    const auto caption = [&](int y, lv_color_t color) {
+        auto* text = style::label(sheet.rail, compact_, 0, 0, rail_width - 2 * border);
+        lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(text, color, 0);
+        lv_obj_align(text, LV_ALIGN_TOP_MID, 0, y - origin);
+        return text;
+    };
+    lv_label_set_text_static(style::mark_demo(caption(8, style::kMuted)), "DEMO");
+    sheet.number = caption(93, style::kAccent);
+    constexpr int segment_width = 6, segment_step = 10;
+    constexpr int strip = segment_step * (static_cast<int>(kSections) - 1);
+    for (size_t i = 0; i < kSections; ++i) {
+        auto* segment = style::box(sheet.rail, 0, 0, segment_width, 3);
+        lv_obj_set_style_radius(segment, 1, 0);
+        lv_obj_set_style_bg_opa(segment, LV_OPA_COVER, 0);
+        lv_obj_align(segment, LV_ALIGN_TOP_MID, segment_step * static_cast<int>(i) - strip / 2, 111 - origin);
+        sheet.segments[i] = segment;
+    }
 }
 
 void SystemInfosView::group_init() {
-    select(Section::Work);
-    utils::focus_controls(segments_);
+    select(Section::Work, false);
+    utils::focus_controls(stops_);
+    start_motion(0);
 }
 
 bool SystemInfosView::bind(lv_subject_t* subject) {
@@ -258,8 +286,9 @@ bool SystemInfosView::bind(lv_subject_t* subject) {
 
 void SystemInfosView::leave() {
     unbind();
-    // 强制卸载可发生在入场动画中；先解除焦点，避免删除位置段时自动聚焦下一段。
-    if (lv_obj_get_group(segments_.front()))
+    finish_motion();
+    // 强制卸载可发生在入场动画中；先解除焦点，避免删除焦点对象时自动聚焦下一个。
+    if (lv_obj_get_group(stops_.front()))
         utils::leave_focus_group();
 }
 
@@ -279,34 +308,97 @@ void SystemInfosView::on_state(lv_observer_t* observer, lv_subject_t* subject) {
 
 void SystemInfosView::on_focus(lv_event_t* event) {
     auto* self = static_cast<SystemInfosView*>(lv_event_get_user_data(event));
-    const auto index = std::find(self->segments_.begin(), self->segments_.end(), lv_event_get_target_obj(event));
-    if (index != self->segments_.end())
-        self->select(static_cast<Section>(index - self->segments_.begin()));
+    const auto index = std::find(self->stops_.begin(), self->stops_.end(), lv_event_get_target_obj(event));
+    if (index != self->stops_.end())
+        self->select(static_cast<Section>(index - self->stops_.begin()), true);
 }
 
-void SystemInfosView::select(Section section) {
+void SystemInfosView::scroll(void* var, int32_t value) {
+    auto* self = static_cast<SystemInfosView*>(var);
+    lv_obj_set_y(self->sheets_[self->active_].card, card_y + self->direction_ * (scroll_distance() - value));
+    lv_obj_set_y(self->sheets_[1 - self->active_].card, card_y - self->direction_ * value);
+}
+
+void SystemInfosView::squeeze(void* var, int32_t value) {
+    auto* self = static_cast<SystemInfosView*>(var);
+    const int32_t delta = (rail_wide - rail_width) * value / squeeze_range;
+    lv_obj_set_width(self->sheets_[self->active_].rail, rail_wide - delta);
+    if (self->direction_)
+        lv_obj_set_width(self->sheets_[1 - self->active_].rail, rail_width + delta);
+}
+
+void SystemInfosView::start_motion(int direction) {
+    direction_ = direction;
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, this);
+    lv_anim_set_exec_cb(&animation, squeeze);
+    lv_anim_set_values(&animation, 0, squeeze_range);
+    lv_anim_set_duration(&animation, squeeze_ms);
+    lv_anim_set_path_cb(&animation, lv_anim_path_overshoot);
+    bool started = lv_anim_start(&animation) != nullptr;
+    if (direction_ && started) {
+        lv_anim_set_exec_cb(&animation, scroll);
+        lv_anim_set_values(&animation, 0, scroll_distance());
+        lv_anim_set_duration(&animation, scroll_ms);
+        lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
+        lv_anim_set_completed_cb(&animation, [](lv_anim_t* done) {
+            static_cast<SystemInfosView*>(done->var)->finish_motion();
+        });
+        started = lv_anim_start(&animation) != nullptr;
+    }
+    if (!started)
+        finish_motion(); // 动画分配失败时直接显示新页。
+}
+
+void SystemInfosView::finish_motion() {
+    lv_anim_delete(this, scroll);
+    lv_anim_delete(this, squeeze);
+    squeeze(this, squeeze_range);
+    if (!direction_)
+        return;
+    scroll(this, scroll_distance());
+    direction_ = 0;
+    lv_obj_set_hidden(sheets_[1 - active_].card, true);
+}
+
+void SystemInfosView::select(Section section, bool animated) {
     if (section_ == section)
         return;
+    finish_motion(); // 连续翻页时上一次先落位，再从完整的一页开始。
+    int direction = 0;
+    if (animated) {
+        constexpr auto count = static_cast<int>(Section::Count);
+        // 首尾相接：第 6 页到第 1 页仍是“下一页”。
+        direction = static_cast<int>(section) == (static_cast<int>(section_) + 1) % count ? 1 : -1;
+        active_ = 1 - active_;
+        lv_obj_set_hidden(sheet().card, false);
+    }
     section_ = section;
     const auto index = static_cast<size_t>(section);
     const auto* image = static_cast<const lv_image_dsc_t*>(resource_pool::get_image(sections[index].image));
-    lv_image_set_src(icon_, image);
-    lv_obj_set_pos(icon_, rail_x + (rail_width - image->header.w) / 2, 47 - image->header.h / 2);
+    lv_image_set_src(sheet().icon, image);
+    lv_obj_align(sheet().icon, LV_ALIGN_TOP_MID, 0, 47 - image->header.h / 2 - rail_y - 2);
     char number[8];
     std::snprintf(number, sizeof(number), "%u / %u", static_cast<unsigned>(index + 1),
-                  static_cast<unsigned>(segments_.size()));
-    set_text(number_, number);
+                  static_cast<unsigned>(kSections));
+    set_text(sheet().number, number);
+    for (size_t i = 0; i < kSections; ++i)
+        lv_obj_set_style_bg_color(sheet().segments[i], i == index ? style::kAccent : style::kTrack, 0);
     apply_language();
     if (state_)
         update(*state_);
+    if (direction)
+        start_motion(direction);
 }
 
 void SystemInfosView::apply_language() {
     const auto& spec = sections[static_cast<size_t>(section_)];
-    lv_label_set_text_static(title_, i18n::text(spec.title));
-    for (size_t i = 0; i < rows_.size(); ++i) {
+    auto& rows = sheet().rows;
+    lv_label_set_text_static(sheet().title, i18n::text(spec.title));
+    for (size_t i = 0; i < rows.size(); ++i) {
         const bool visible = i < spec.fields;
-        auto& row = rows_[i];
+        auto& row = rows[i];
         lv_obj_set_hidden(row.name, !visible);
         lv_obj_set_hidden(row.value, !visible);
         if (visible) {
@@ -331,9 +423,10 @@ void SystemInfosView::update(const SystemInfosState& state) {
         case Section::Count: return;
     }
     const size_t count = sections[static_cast<size_t>(section_)].fields;
+    const auto& rows = sheet().rows;
     bool changed = relayout_;
     for (size_t i = 0; i < count && !changed; ++i) {
-        const auto* label = rows_[i].value;
+        const auto* label = rows[i].value;
         changed = std::strcmp(lv_label_get_text(label), fields[i]) != 0;
     }
     if (!changed)
@@ -345,7 +438,7 @@ void SystemInfosView::update(const SystemInfosState& state) {
         bool stacked;
         int height;
     };
-    std::array<RowLayout, rows_.size()> layout{};
+    std::array<RowLayout, std::tuple_size_v<decltype(Sheet::rows)>> layout{};
     // 留出右栏上下空隙，并在紧凑布局中保留基本的行间距。
     const int content_height = LV_VER_RES - 22;
     const int gaps = static_cast<int>(count - 1);
@@ -375,11 +468,11 @@ void SystemInfosView::update(const SystemInfosState& state) {
         }
     }
     const int gap = std::max(0, std::min(max_gap, (content_height - total) / gaps));
-    int y = (LV_VER_RES - total - gap * gaps) / 2;
+    int y = (LV_VER_RES - total - gap * gaps) / 2 - card_y;
     for (size_t i = 0; i < count; ++i) {
         const auto& row = layout[i];
-        auto* name = rows_[i].name;
-        auto* value = rows_[i].value;
+        auto* name = rows[i].name;
+        auto* value = rows[i].value;
         lv_obj_set_y(name, row.stacked ? y : y + (row.height - compact_height) / 2);
         lv_obj_set_pos(value, row.stacked ? name_x : value_x, row.stacked ? y + compact_height : y);
         lv_obj_set_width(value, row.stacked ? full_width : value_width);
