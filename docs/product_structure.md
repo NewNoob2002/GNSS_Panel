@@ -32,7 +32,7 @@ Vendor/Simulator/         唯一 PC SDL 模拟器：SIM_BACKEND=Board（默认�
 Vendor/Linux/Apps/Display/ RK3506 屏幕应用、Backends/Demo 演示后端与主机测试；配置用 config/lv_conf.h；独立逻辑应用位于相邻 Apps/Survey/
 ```
 
-构建组织遵循 [CMake 分层构建架构](build_architecture.md)。按阶段 3.3c 实施完整分层与解耦：`Frameworks/{DataBroker,DeviceManager,PageManager,ResourceManager}/CMakeLists.txt` 分别提供 `fw::databroker`、`fw::devicemanager`、`fw::pagemanager`、`fw::resourcemanager`；App 提供 `app::core`、`app::i18n`、`app::log`、`app::dialplate`、`app::ui`；编译选项统一通过 `proj::options` 提供；HC32 平台按 4.1–4.10 子层拆分并提供 `hc32::*` 别名。主机测试与模拟器通过 `Vendor/HC32/cmake/portable.cmake` 链接便携目标与替身接口，完全消除跨模块按路径编译源文件与全局包含路径。`tests/check_layers.py` 负责自动化分层架构校验。
+构建组织遵循 [CMake 分层构建架构](build_architecture.md)。`Frameworks/{DataBroker,DeviceManager,PageManager,ResourceManager}/CMakeLists.txt` 分别提供 `fw::databroker`、`fw::devicemanager`、`fw::pagemanager`、`fw::resourcemanager`；App 提供 `app::core`、`app::i18n`、`app::log`、`app::dialplate`、`app::ui`；编译选项统一通过 `proj::options` 提供；HC32 平台按 4.1–4.10 子层拆分并提供 `hc32::*` 别名。主机测试与模拟器通过 `Vendor/HC32/cmake/portable.cmake` 链接便携目标与替身接口，完全消除跨模块按路径编译源文件与全局包含路径。`tests/check_layers.py` 负责自动化分层架构校验。
 
 HC32、Simulator、Linux 与 `tests/` 共用 `cmake/lvgl.cmake` 的 `project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])`，通过 `LV_BUILD_CONF_PATH` 选择平台配置并原样添加上游目录。控件、字体与绘制格式由 `cmake/lvgl/lv_conf_common.h` 统一开关，各平台的 `lv_conf.h` 只定义内存、刷新周期、断言、日志与监控，再包含该文件；新增控件只改公共文件，三个平台同时生效。平台只链接 `lvgl::lvgl`，Linux benchmark 额外链接 `lvgl::demos`；不再手工收集 LVGL 或 demos 源文件。示例、ThorVG、安装、测试与依赖发现/下载开关统一关闭，`DEMOS` 仅由 `RK3506_LVGL_DEMO=ON` 启用。应用和平台继续使用 `LV_DISABLE_API_MAPPING`，HC32 debug 的 LVGL 继续使用 `-Os`。
 
@@ -130,6 +130,7 @@ XBase 的差异取自其分支相对分叉点的产品级改动（无星图/过�
 - **上电等待与电源保持**（三产品共用引脚）：普通上电时 `Power_Init()` 将 `POWER_CONTROL_PIN` 配置为输出 LOW，确认开机后才拉 HIGH，给 Linux 主板供电并锁存电源。Type-C 独立供电给 MCU，等待期间主板保持断电；电池供电时 MCU 仅靠按住 Power 键维持，确认前松开不得锁存。带屏产品仅在 Startup 完成 2 s 长按后，经 LVGL 线程调用 `HAL::Power_RequestOn()`，`Power_OnCheck()` 随后退出等待并恢复输出；原始键电平长按不能开机。X1 仍由 HAL 原始键电平长按 2 s 决定。软件复位（SWRF）例外：初始化立即拉 HIGH 并自动开机，保留 Boot 与 `app_fatal` 的直接恢复契约。
 - **外部供电关机驻留**（三产品共用 HAL）：断电延时到期后若 MCU 仍有电，清除关机请求、熄灭电源/功能灯、继续充电，置 `ShutdownComplete`。带屏产品由 AppPlatform 上报待机，共享应用重置页面栈回到 Startup；仅当 Startup 完成 2 s 长按后调用 `HAL::Power_RequestOn()` 才原地开机，原始键电平长按不能恢复。X1 保留 HAL 原始电源键长按 2 s 恢复。恢复时重置电源策略、清除主控上报数据（电池采样、器件在线与版本保留）、拉高电源保持与指示灯；带屏后端成功返回后，`dp::Power` 同步发布 `powered_on` 与导航边沿，由 AppNavigator 进入 SystemLoading；后续 PowerDevice 采样不重复生成边沿。关机进行中拒绝开机请求。不使用软件复位开机：Boot 保留 SWRF 会直接开机，且升级窗口会停留约 1 s。
 - **电量计不可用时充电**：电量计从未识别时交由充电芯片保护继续充电；在线但样本失效/过期时禁止充电。
+- **I2C 从机**：地址 `0x11`、400 kHz、PA3/PA2。主控须写入请求并发 STOP，等待处理后再单独读取，不支持 repeated-start。传输中或总线 BUSY 时 2 s 无进展则重新初始化外设，空闲总线不触发恢复；半帧 250 ms 无新字节后丢弃。
 - **未读响应**：面板发布响应后，主控 2 s 内（`SLAVE_RESPONSE_TIMEOUT_MS`）未完整读出则丢弃，后续请求恢复处理；到时前仍拒绝新请求。丢弃不算确认，待确认的面板请求会在下次查询时再次上报。传输进行中或总线 BUSY 时不计时，总线恢复后重新计时。丢弃后再读得到全 0，与没有响应时相同。
 - **关机确认**：主控完整读出含关机标志的状态帧（X1Pro/XBase 为 INFO2 `0x02`，X1 为 CTRL `0x02`）即确认，8 s 后断电；X1Pro/XBase 也接受 `0x05`（n=1）。均未确认时从首次请求起 20 s 兜底。
 
@@ -146,27 +147,20 @@ XBase 的差异取自其分支相对分叉点的产品级改动（无星图/过�
 
 片内 512 KiB：Boot 32 KiB | App 456 KiB（`0x8000..0x79FFF`）| 元数据 A/B 各 8 KiB | App 参数 8 KiB。
 
-3.0.0 默认 OEM（singularxyz）Release 实测如下；本次未重测 X1 和 Debug，构建与测试结果见[发布说明](release_notes.md)。
+默认 OEM（singularxyz）实测如下（2026-12-22），`./build.py` 每次编译都会打印最新值，余量下限见[合并前门禁](build_architecture.md#5-构建入口与跨-preset-复用)：
 
-| 产品 | text + data / App 剩余 |
-|---|---|
-| X1Pro | 309,900 B / 153.4 KiB |
-| XBase | 309,456 B / 153.8 KiB |
-
-以下为阶段 3.3 的历史基线，非 3.0.0 体积：
-
-| 产品 | Release 占用 / 剩余 | Debug 占用 / 剩余 |
+| 产品 | Release Flash / RAM | Debug Flash / RAM |
 |---|---|---|
-| X1 | 25,816 B / 430.8 KiB | 38,428 B / 418.5 KiB |
-| X1Pro | 415,496 B / 50.3 KiB | 452,804 B / 13.8 KiB |
-| XBase | 415,056 B / 50.7 KiB | 452,260 B / 14.3 KiB |
+| X1 | 26,528 B（5.7%）/ 19,136 B | 38,988 B（8.3%）/ 21,672 B |
+| X1Pro | 301,764 B（64.6%）/ 169,048 B | 354,804 B（76.0%）/ 171,744 B |
+| XBase | 301,320 B（64.5%）/ 169,048 B | 354,260 B（75.9%）/ 171,744 B |
+
+Flash 按 `text + data` 统计，总预算 456 KiB；RAM 总量 188 KiB，占用已含预留的堆和栈。
 
 带屏产品的 debug 仅将 LVGL 源码设为 `-Os`（保留调试符号），App 和平台代码继续使用 `-Og`。
 三端以整数坐标运行 LVGL；应用通过 `app::format_fixed` 格式化温度、电压和坐标，HC32 不再强制链接 newlib 浮点格式化。
-上表按 `text + data` 统计，Flash 总预算为 456 KiB；RAM 真实余量按 `__RamEnd - __StackTop` 计算，
-上述历史基线的带屏产品 release 为 22,128 B，debug 为 19,488 B。
 
 ## 待确认事项
 
 - 故障复位瞬间 PB3 的电平波形未用示波器测量；目前只有主控通信在复位后立即恢复这一间接证据。XBase、X1 未上板验证故障复位。
-- X1 未在实板验证；XBase 仅构建、主机测试与模拟器验证。
+- X1 与 XBase 未在实板验证，仅有构建、主机测试与（XBase）模拟器结果；X1Pro 3.0.0 已上板验证。

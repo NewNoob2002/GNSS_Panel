@@ -41,3 +41,6 @@ __pycache__/
 *~
 .DS_Store
 Thumbs.db
+
+# 厂商 SDK 解压位置，见 Vendor/Linux/docs/BUILD_ENVIRONMENT.md
+/sdk/

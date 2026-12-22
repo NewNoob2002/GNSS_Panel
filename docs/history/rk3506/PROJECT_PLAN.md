@@ -1,5 +1,7 @@
 # RK3506J RM690A0 / LVGL 应用迁移架构与计划
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 当前源码基线：`7b49532`。P0–P2 已完成各自阶段的离线目标；P3 已用 SPI mode 3 点亮测试图，并在 32 MHz 请求档完成一轮 LVGL benchmark，整轮平均 57.3 FPS。P4 显示与测试板导航验收已按既有记录关闭：修正版九页限时运行、evdev 四键导航、页面返回及 Debug 监视器已复核，详见 [P4 记录](P4_APPLICATION.md)。当前主机默认 CTest 7/7、独立 benchmark CTest 1/1 通过；此次核对未重新执行 ARM 构建或板端测试。真实业务进入 P5；最新动画的板端回归、英俄逐页目视对照、退出清理警告与长时间运行归 P6；P3 物理波形与供电轨仍待实测。
 
 ## 1. 目标与范围
@@ -10,7 +12,7 @@
 
 详细来源、初始化序列和迁移注意事项见 [HC32 迁移摘要](HC32_MIGRATION.md)。P2 已完成原厂 kernel/rootfs 构建、Simulator 对照构建与主机/ARM LVGL 基线验证；HC32 原工程保持不变，Simulator 修复只应用到隔离副本。未烧录硬件。构建结果与复现见 [P2 基线](P2_BASELINE.md)。
 
-P1 的实接线、设备树冲突检查和阶段边界见 [硬件定型记录](../board/rk3506j/HARDWARE.md)。当前测试板显示接口已定型，P2 离线构建已完成，P3 测试图已实屏显示；存储介质、电气参数和物理波形仍需后续核实，不代表量产硬件验收已完成。
+P1 的实接线、设备树冲突检查和阶段边界见 [硬件定型记录](../../../Vendor/Linux/board/rk3506j/HARDWARE.md)。当前测试板显示接口已定型，P2 离线构建已完成，P3 测试图已实屏显示；存储介质、电气参数和物理波形仍需后续核实，不代表量产硬件验收已完成。
 
 ## 2. 技术基线
 
@@ -29,7 +31,7 @@ LVGL 8.4.0 升级可以后续独立验证，不与硬件迁移同时强制进行
 
 ## 3. 硬件映射与边界
 
-RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk3506-pinctrl.dtsi；旧接线依据 HC32 mcu_config.h。SCLK、MOSI、CS、D/C、RESET 已按用户实际接线确认；JP1 编号适用于该 ATK 底板。板端 pinmux 显示 SPI0 SCLK/MOSI/CS0 已复用，GPIO1_C4/C6 可由显示程序申请；屏端实际波形尚未测量。2026-12-17 起 RST/DC 改接 GPIO0_C4/C5（SPI0 三线不变），改接后的 pinmux/RMIO 占用尚未上板核实，见 [硬件定型记录](../board/rk3506j/HARDWARE.md) 第 0 节。
+RK 接口依据本项目原理图 ATK-DLRK3506JS V1.0.pdf 第 4 页与 SDK rk3506-pinctrl.dtsi；旧接线依据 HC32 mcu_config.h。SCLK、MOSI、CS、D/C、RESET 已按用户实际接线确认；JP1 编号适用于该 ATK 底板。板端 pinmux 显示 SPI0 SCLK/MOSI/CS0 已复用，GPIO1_C4/C6 可由显示程序申请；屏端实际波形尚未测量。2026-12-17 起 RST/DC 改接 GPIO0_C4/C5（SPI0 三线不变），改接后的 pinmux/RMIO 占用尚未上板核实，见 [硬件定型记录](../../../Vendor/Linux/board/rk3506j/HARDWARE.md) 第 0 节。
 
 | 屏信号 | 旧 HC32 | RK 接口与状态 |
 | --- | --- | --- |

@@ -1,5 +1,7 @@
 # P4 页面与按键迁移
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 2026-09-24 完成 P4 离线切片；2026-09-28 在 RK3506J 测试板完成按键、修正版九页运行及 Debug 监视器复核，P4 显示与测试板导航验收按既有记录关闭。本文历史用法核对至源码 `7b49532`；后续两键更新见下节。源代码来源及改动边界见 [SOURCE.md](../../../App/SOURCE.md)。
 
 应用可执行文件已于 2026-12-21 由 `rk3506_app` 改名为 `display_app`；下文验收记录保留当时的产物名。
@@ -18,7 +20,7 @@
 
 使用既有 `rk3506-sdk:ubuntu20.04-p2` 镜像及 Buildroot GCC 12.4.0 工具链，ARM Release 的 `rk3506_app`、`button_probe` 编译通过，启用 `RK3506_DEBUG_MONITOR`；ELF32 ARM hard-float ABI、解释器和依赖库与目标 sysroot 匹配。产物及日志分别保存在 `out/workspace-review-default/`、`out/workspace-review-host/`、`out/workspace-review-demo/`、`out/workspace-review-arm/`。
 
-GitHub Actions 的 [Host tests](../.github/workflows/host-tests.yml) 保留默认应用和 benchmark 两项矩阵检查，新增根工程 SDL 构建、ASan/UBSan CTest，以及 dummy-video 下 seed=42 的 12 秒随机状态与 SIGTERM 正常退出检查。SDL 检查同时拒绝检查器错误和应用 ERROR 日志；远端运行结果以对应提交的 Actions 状态为准。
+GitHub Actions 的 Host tests 保留默认应用和 benchmark 两项矩阵检查，新增根工程 SDL 构建、ASan/UBSan CTest，以及 dummy-video 下 seed=42 的 12 秒随机状态与 SIGTERM 正常退出检查。SDL 检查同时拒绝检查器错误和应用 ERROR 日志；远端运行结果以对应提交的 Actions 状态为准。
 
 本轮未部署或操作测试板；后文保留的既有板端日志不代表最新产物已通过硬件验证。
 
@@ -108,7 +110,7 @@ timeout -s TERM 90 ./display_app --page Pages/StarMap                          #
 timeout -s TERM 90 ./display_app --board atk --input none --page Pages/StarMap  # 评估板
 ```
 
-两种板型的接线差异见 [硬件定型记录](../board/rk3506j/HARDWARE.md) 第 0 节。这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./display_app --board atk --input /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
+两种板型的接线差异见 [硬件定型记录](../../../Vendor/Linux/board/rk3506j/HARDWARE.md) 第 0 节。这会操作 RST/DC、重新初始化并写屏。验证按键前，先在目标系统通过 `/proc/bus/input/devices` 与受控按键事件确认正确的 `/dev/input/eventN` 和 V+/V− 键码，不要假设 `event0` 或沿用旧 `/dev/gpiochip1` 输入方式。限时运行 `timeout -s TERM 30 ./button_probe /dev/input/eventN`，检查 V+ 的 Power press/release、V− 的 Function press/release，MENU/ESC 和重复事件应忽略；再用 `timeout -s TERM 90 ./display_app --board atk --input /dev/input/eventN` 检查单击焦点/选择、双击返回/提交及 Startup 长按启动。若板上没有相应 evdev 键码，需要先核实接线及内核输入配置，不能仅靠应用编译结果判定按键已接通。
 
 P3 benchmark 在此请求档正常显示并完成整轮测试，但其帧率不能代替 P4 页面实测。最新产物仍需核对画面、动画、刷新时长和输入响应；评估板飞线在 47 MHz 请求档无法点亮，不能提速；打样板经 FPC 直连可用 47 MHz。物理 CS/DC/SCLK 波形尚未测量。
 
