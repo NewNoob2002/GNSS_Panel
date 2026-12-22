@@ -20,7 +20,7 @@ This repository follows the X-TRACK workspace layout (`App/`, `Frameworks/`, `Ex
   - `Products/<Product>/` holds `product.cmake` (version, image prefix, display flag), `product_config.h` (feature switches included through `mcu_config.h`) and product-only sources (X1: entry point, keys, SOC compensation, protocol table).
 - `Vendor/Simulator/` is the unified PC SDL2 simulator (`SIM_BACKEND=Board|Demo`, defaulting to `Board` with `SIM_PRODUCT=X1Pro|XBase`), using `Vendor/Simulator/lv_conf.h`.
 - `Vendor/Panel/` holds the RM690A0 module data (size, reset timing, init commands) shared by the HC32 and Linux panel drivers; it contains no bus access.
-- `Vendor/Linux/` holds the display app `Apps/Display/` (RK3506 port, demo backend `Backends/Demo` and Linux host test suite, using `Apps/Display/config/lv_conf.h`) and the independent logic app `Apps/Survey/`. `LINUX_APP_DISPLAY` / `LINUX_APP_SURVEY` select what is built; Survey links no UI code and `tests/check_layers.py` enforces it.
+- `Vendor/Linux/` holds the display app `Apps/Display/` (RK3506 port, demo backend `Backends/Demo` and Linux host test suite, using `Apps/Display/config/lv_conf.h`).
 - `tests/` contains the HC32 host regression tests (protocol, transport, power, per-product tables, display app integration, state ownership, and layer decoupling check via `check_layers.py`). `App/tests/ui/` 的页面回归另含 `app_startup_power_test`（待机功率）、`app_panel_return_test`（返回首帧与收回时序）；`app_transition_bench` 为手动渲染基准，不注册 CTest。
 
 Runtime state on HC32 lives in `systemInfo`, which is `const` everywhere; each domain has one writer (board: HAL I2C scan, power: HAL power policy, host: panel protocol, request: `State::Request_*()`, diag: comm layer). Write through the `State::` entry points in `Vendor/HC32/Platform/State/SystemState.h` and keep `tests/check_state_ownership.py` in sync (see `docs/product_structure.md`).
@@ -37,6 +37,10 @@ Put a difference between HC32 products in `product_config.h` as a `PRODUCT_*` sw
 - `cmake --preset linux-host && cmake --build --preset linux-host && ctest --test-dir build/linux-host --output-on-failure` builds and tests the Linux port on the host.
 - `cmake -S tests -B build/host-tests && cmake --build build/host-tests && ctest --test-dir build/host-tests --output-on-failure` runs the HC32 host regression tests.
 - `cmake -S App/tests -B build/app-core-tests && cmake --build build/app-core-tests && ctest --test-dir build/app-core-tests --output-on-failure` runs the standalone headless `App` core tests.
+
+## Documentation
+
+`docs/README.md` is the index of current documents; `docs/decisions.md` records why the main design choices were made. Update the matching document in the same change as the code. `docs/history/` is frozen: do not update it or take commands, versions or plans from it. `tests/check_docs.py` (CTest `docs`) checks relative links and anchors.
 
 ## Coding Style & Naming Conventions
 

@@ -7,7 +7,7 @@ option(RK3506_DEBUG_MONITOR "Enable LVGL FPS/CPU and memory monitors" OFF)
 set(RK3506_PANEL_DRAW_DIVISOR 1 CACHE STRING "Draw buffer size as a fraction of the screen (1 = full screen)")
 option(RK3506_LVGL_DEMO "Build standalone LVGL benchmark with on-screen FPS/CPU monitor" OFF)
 
-# Locate shared components; options stay here so Survey never inherits C++17
+# Locate shared components
 include(${REPO_ROOT}/cmake/options.cmake)
 set(SHARED_APP_DIR "${REPO_ROOT}/App")
 

@@ -2,6 +2,20 @@
 
 ## 未发布
 
+### HC32 可靠性
+
+- 致命故障保存现场到保持 RAM 后软件复位，不再停在死循环；连续复位超过 3 次后每次先停留约 10 s，稳定运行 60 s 重新计数。要求 Boot 在软件复位后能自动回到 App，见[故障记录与复位](product_structure.md#故障记录与复位)。
+- 主控 2 s 内未读完的响应丢弃，后续请求恢复处理；待确认的面板请求会在下次查询时再次上报。
+
+### RK3506 显示应用
+
+- **命令行改变**：位置参数改为选项，打样板直接运行 `display_app`，评估板用 `--board atk`，`--display-only` 改为 `--input none`，见[显示应用](../Vendor/Linux/docs/DISPLAY.md#运行)。
+- SPI 改为 47 MHz、绘制缓冲改为整屏、主循环按 LVGL 到期时间等待；打样板上动画页面每秒推送量提高 13%～25%。
+
+### 验证
+
+- X1Pro：Release 上板，画面、按键、故障复位与主控通信恢复正常。RK3506 打样板：九页中的六页、连续启动退出与 benchmark 正常，按键因没有输入设备未验证。X1、XBase 未上板。
+
 ### 屏幕 SPI 驱动强度
 
 - GPIO 复用输出（`GPIO_OUTPUT_AF_PP/OD`，当前只有 SpiMaster 的 SCK/MOSI）改为低驱动。X1Pro 实板上，SCK/MOSI 与 CS/DC/RST 同时使用高驱动时 RM690A0 黑屏；SPI 脚改为低驱动后，SPI3 DIV2 下面板单测和完整应用（bootloader + 0x8000 应用）均显示正常。普通 GPIO 输出仍为高驱动。

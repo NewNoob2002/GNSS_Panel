@@ -1,5 +1,7 @@
 # P3 屏驱动：实施与验收
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 日期：2026-09-21。P3 源码实现与离线验证完成；2026-09-24 以 SPI mode 3 完成实屏点亮和测试图目视检查。边缘受外壳遮挡，物理波形、最高速率与供电轨未实测。未烧录或修改 SDK、设备树和启动参数。
 
 本文保留 P3 阶段记录（主机测试当时为 3/3）；后续 P4 页面显示与测试板 evdev 验收见 [P4 记录](P4_APPLICATION.md)。当前源码 `7b49532` 的默认主机测试为 7/7，独立 benchmark 为 1/1；此次文档核对未重新执行 ARM 构建或硬件测试，不改变下文 P3 物理验收的待测边界。
@@ -27,7 +29,7 @@
 
 ## LVGL benchmark 实屏性能（2026-09-24）
 
-> 本节是评估板飞线的历史记录，命令行为当时的格式。打样板的结论与当前参数见 [硬件记录 0.2 节](../board/rk3506j/HARDWARE.md)；`lvgl_demo` 现在的参数与 `display_test` 相同，跑完全部场景（约 70 s）后自动退出。
+> 本节是评估板飞线的历史记录，命令行为当时的格式。打样板的结论与当前参数见 [硬件记录 0.2 节](../../../Vendor/Linux/board/rk3506j/HARDWARE.md)；`lvgl_demo` 现在的参数与 `display_test` 相同，跑完全部场景（约 70 s）后自动退出。
 
 使用 `cmake -S Vendor/Linux -B out/p3/demo-host -DRK3506_LVGL_DEMO=ON` 配置并以 `cmake --build out/p3/demo-host --target lvgl_demo` 构建主机版；板端需用下文的 Buildroot ARM32 工具链构建，再运行 `lvgl_demo /dev/spidev0.0 /dev/gpiochip1 32000000 4096`（P3 时 RST/DC 接 GPIO1；改接 GPIO0 后第二个参数换成板端核实的 GPIO0 chip）。demo 使用 8 ms LVGL 刷新周期、两块各占四分之一帧的绘制缓冲，并在屏幕右下角显示实际刷新 FPS 与进程 CPU 占用率。FPS 按 LVGL 完成有像素刷新回调的次数除以经过的单调时钟时间计算；不是屏幕扫描帧率。CPU 占用率基于进程 CPU 时间，显示值随测试场景变化。
 
@@ -102,7 +104,7 @@ qemu-arm-static -L "$br_target" out/p3/arm/Apps/Display/tests/linux_display_test
 
 ## 待上板验收
 
-先按 [硬件定型记录](../board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochipN` 的编号推断；当前 RST/DC 位于 GPIO0。板型预设的速率均已在对应硬件上目视验证；新硬件先用低速率确认。
+先按 [硬件定型记录](../../../Vendor/Linux/board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochipN` 的编号推断；当前 RST/DC 位于 GPIO0。板型预设的速率均已在对应硬件上目视验证；新硬件先用低速率确认。
 
 仅在上述条件确认且得到目标板操作授权后运行以下入口；未列出的参数取自板型预设，`--help` 可查看：
 

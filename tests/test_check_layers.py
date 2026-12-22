@@ -14,7 +14,7 @@ class ParentIncludeTests(unittest.TestCase):
         """自有代码报错，第三方与构建目录不参与扫描。"""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("App/test.cpp", "Frameworks/test.hpp", "Vendor/Linux/Apps/Survey/main.cpp",
+            for name in ("App/test.cpp", "Frameworks/test.hpp", "Vendor/Linux/Apps/Display/main.cpp",
                          "External/test.c", "build/test.c", "Vendor/HC32/Libraries/a/test.c",
                          "Vendor/HC32/Platform/DDL/test.c", "Vendor/HC32/Platform/CMSIS/test.c",
                          "App/build/test.c"):

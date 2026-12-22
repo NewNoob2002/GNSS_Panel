@@ -51,7 +51,6 @@ MENU_OPTIONS = {"c": ("--clean", "先清理"), "t": ("--test", "运行测试"),
 HOST_ARTIFACTS = (
     "bin/main",
     "Vendor/Linux/Apps/Display/display_app",
-    "Vendor/Linux/Apps/Survey/survey_app",
 )
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

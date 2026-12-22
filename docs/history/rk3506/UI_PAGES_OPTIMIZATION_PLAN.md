@@ -1,5 +1,7 @@
 # UI Pages Optimization Plan
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 ## Baseline and scope
 
 - Branch `feature/page-ui-optimization`, baseline `master` at `f3c51f9`.

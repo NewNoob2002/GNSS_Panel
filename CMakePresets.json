@@ -159,9 +159,7 @@
                 "debug"
             ],
             "cacheVariables": {
-                "PLATFORM": "Linux",
-                "LINUX_APP_DISPLAY": "ON",
-                "LINUX_APP_SURVEY": "ON"
+                "PLATFORM": "Linux"
             }
         }
     ],

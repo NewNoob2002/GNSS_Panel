@@ -1,9 +1,11 @@
 # App / Frameworks 架构复审与重构方案（阶段 3.7）
 
+> 历史记录，不再更新。现状见[文档索引](../README.md)。
+
 参考：FASTSHIFT/X-TRACK `dev_lvgl_v9`，提交 `28b0e90`（`Firmware/X-TRACK/App`、`Frameworks`）。对比对象：`dev2` `2906f1e`。
 目标：整体架构参照 X-TRACK，组件在其基础上优化、扩展；界面外观与交互不变（九页截图逐字节一致），HC32 RAM/flash 预算不倒退。
 
-本文保留阶段 3.7 重构前的问题、初稿和实施记录；“现状”列及截图不变约束均针对当时基线。当前实现以 [App/ARCHITECTURE.md](../App/ARCHITECTURE.md) 为准，后续 UI、亮度和电池数据扩展见 [3.0.0 发布说明](release_notes.md)。
+本文保留阶段 3.7 重构前的问题、初稿和实施记录；“现状”列及截图不变约束均针对当时基线。当前实现以 [App/ARCHITECTURE.md](../../App/ARCHITECTURE.md) 为准，后续 UI、亮度和电池数据扩展见 [3.0.0 发布说明](../release_notes.md)。
 
 ## 1. 复审结论（按影响排序）
 

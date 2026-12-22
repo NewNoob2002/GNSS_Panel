@@ -1,10 +1,12 @@
 # HC32 → RK3506J 应用与显示迁移摘要
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 提取日期：2026-09-18。依据当时工作区源码和用户确认的初始化表；该次提取仅分析与整理文档，没有修改 HC32 工程、复制应用、编译旧工程或操作硬件。本文的 HC32 符号名与八页注册表保留原工程名称，不按 Linux 命名清理反向改写。
 
 后续进度：P2 已建立构建基线，P3 已点亮 RM690A0，P4 已迁入九页 View、状态栏、PageManager 和测试板 evdev。当前 `7b49532` 使用 `page` / `i18n` / `resource_pool` 命名空间及 `App::init()`、`on_input()`、`update_status()`；真实业务仍未接入。最新验收范围与验证边界见 [P4 记录](P4_APPLICATION.md) 及 [项目计划](PROJECT_PLAN.md)。
 
-后续 P1 更新：用户已确认 SCL=GPIO0_C0、SDA=GPIO0_C1、CS=GPIO0_C3、RST=GPIO1_C4、DC=GPIO1_C6。2026-12-17 RST/DC 已改接为 RST=GPIO0_C4、DC=GPIO0_C5，SPI0 三线不变。当前接线与设备树冲突结论以 [硬件定型记录](../board/rk3506j/HARDWARE.md) 为准，下面保留旧源码提取依据。
+后续 P1 更新：用户已确认 SCL=GPIO0_C0、SDA=GPIO0_C1、CS=GPIO0_C3、RST=GPIO1_C4、DC=GPIO1_C6。2026-12-17 RST/DC 已改接为 RST=GPIO0_C4、DC=GPIO0_C5，SPI0 三线不变。当前接线与设备树冲突结论以 [硬件定型记录](../../../Vendor/Linux/board/rk3506j/HARDWARE.md) 为准，下面保留旧源码提取依据。
 
 当前范围进一步确认：测试板为 RK3506J 512MB+8GB，屏为 AMOLED，沿用现有 SGM3849 供电电路；供电、初始化及 SPI 写入像素数据后应自行显示，无背光控制。显示移植不增加 BL/PWM/亮度接口，原初始化表不变。量产按键与整机电源相关功能明确延后到量产 PCB 阶段；测试板 evdev 四键后来已在 P4 接入。本文对旧 MCU 职责的分析作为后续参考，不再作为 P1/P2 的前置要求。
 

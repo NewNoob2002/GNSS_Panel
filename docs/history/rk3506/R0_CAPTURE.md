@@ -1,5 +1,7 @@
 # R0 采集记录：旧 X1（EG25-G）Surveyor 的外部接口
 
+> 历史记录，不再更新。现状见[文档索引](../../README.md)。
+
 本文记录 [P5 业务层设计](P5_BUSINESS_DESIGN.md) R0 阶段对原版 Surveyor 的实测采集结果。原始日志可能包含 NTRIP/Wi-Fi 明文凭证，存放在 `out/r0-capture/`（已 gitignore），整理脱敏后的样本才入库。标“推测”的结论尚未核实。
 
 ## 采集方法

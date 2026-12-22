@@ -5,7 +5,7 @@
 ----
 读取 ``App/UI/Resource/img/*.c`` 正式 v9 资源，独立解码回读并校验头字段、像素和生成文本。
 也支持显式 ``--src`` 传入历史 v8 C 数组并转换到独立 ``--dst`` 目录。
-设计依据为 ``docs/lvgl9_migration.md`` 第 1、3 节。文件名与符号名（``img_src_*``）保持不变。
+设计依据为 ``docs/history/lvgl9_migration.md`` 第 1、3 节。文件名与符号名（``img_src_*``）保持不变。
 
 用法（在仓库根目录执行）::
 

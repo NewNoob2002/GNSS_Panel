@@ -28,7 +28,7 @@ X1Pro 与 XBase 当前发布版本为 **3.0.0**，X1 保持 **1.30**；变化见
 |---|---|
 | HC32 固件 | `X1`（无屏，`MCU_LED`）、`X1Pro`（带屏，`MCU_PRO`）、`XBase`（带屏，`MCU_XBASE`） |
 | PC 模拟器 | SDL2，`Board` 后端（编译 HC32 平台层，模拟 X1Pro/XBase）或 `Demo` 后端 |
-| Linux 端口 | `Apps/Display` 屏幕应用（RK3506 显示端口、演示后端与主机测试）、`Apps/Survey` 独立逻辑应用 |
+| Linux 端口 | `Apps/Display` 屏幕应用（RK3506 显示端口、演示后端与主机测试） |
 
 ---
 
@@ -71,15 +71,16 @@ X1Pro 与 XBase 当前发布版本为 **3.0.0**，X1 保持 **1.30**；变化见
 │   ├── Service       #   DataProc 领域节点、HAL 设备契约、i18n 多语言文本
 │   ├── UI            #   各页面（Page/Model/View）、StatusBar、BatteryWarning、资源、AppFactory 与 PageList
 │   ├── Utils         #   定点格式化、两键手势、日志、动画标签等通用工具
-│   └── tests         #   不依赖 LVGL 的核心测试
+│   └── tests         #   不依赖 LVGL 的核心测试；ui/ 为页面与控件测试
 ├── Frameworks        # 跨平台基础框架（DataBroker、DeviceManager、PageManager、ResourceManager）
 ├── External/lvgl     # 上游 LVGL v9.6.0 源码（不含平台 lv_conf.h 与 porting）
 ├── Vendor            # 平台实现层
 │   ├── HC32          #   HC32F460xE 固件（Platform、Libraries、Comm、Display、Products）
+│   ├── Panel         #   RM690A0 屏模组参数（HC32 与 Linux 共用）
 │   ├── Simulator     #   PC 端 SDL2 模拟器（SIM_BACKEND=Board|Demo，SIM_PRODUCT=X1Pro|XBase）
-│   └── Linux         #   Apps/Display 屏幕应用、Apps/Survey 逻辑应用
+│   └── Linux         #   Apps/Display 屏幕应用
 ├── cmake             # 工具链文件与公共编译选项（配合根目录 CMakePresets.json）
-├── docs              # 架构、产品结构、构建与迁移文档
+├── docs              # 文档，入口为 docs/README.md
 └── tests             # HC32 主机回归测试（协议、传输、电源、显示应用、各产品协议表、分层检查）
 ```
 
@@ -140,17 +141,12 @@ python3 tests/check_layers.py .
 python3 tests/check_state_ownership.py .
 ```
 
-3.0.0 默认主机回归规模：Linux **32 项**、HC32 **19 项**、共享核心 **4 项**；HC32 若额外配置 `SIMULATOR_EXECUTABLE`，会增加一项模拟器冒烟测试。
+完整文档见[文档索引](docs/README.md)，常用的有：
 
-更多说明：
-
-- 产品差异的组织方式：[docs/product_structure.md](docs/product_structure.md)
-- 构建分层与目标命名：[docs/build_architecture.md](docs/build_architecture.md)
-- 应用架构与重构方案：[docs/app_architecture_review.md](docs/app_architecture_review.md)、[App/ARCHITECTURE.md](App/ARCHITECTURE.md)
-- LVGL 9 迁移记录：[docs/lvgl9_migration.md](docs/lvgl9_migration.md)
-- 页面布局与过渡：[docs/ui_style_and_page_review.md](docs/ui_style_and_page_review.md)
-- 待机页充电功率：[docs/battery_charging_power.md](docs/battery_charging_power.md)
-- 发布说明：[docs/release_notes.md](docs/release_notes.md)
+- [多产品工程结构](docs/product_structure.md)、[架构决策](docs/decisions.md)、[构建架构](docs/build_architecture.md)
+- [共享应用架构](App/ARCHITECTURE.md)、[页面布局与过渡](docs/ui_style_and_page_review.md)
+- [HC32 调试](docs/hc32_debugging.md)、[RK3506 显示应用](Vendor/Linux/docs/DISPLAY.md)
+- [发布说明](docs/release_notes.md)
 
 ## 🛠 技术深度 (Technical Stack)
 

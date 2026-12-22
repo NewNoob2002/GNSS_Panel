@@ -194,6 +194,8 @@ endforeach()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME state_ownership
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/check_state_ownership.py ${ROOT})
+add_test(NAME docs
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/check_docs.py ${ROOT})
 add_test(NAME build_script
     COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_LIST_DIR}/test_build_script.py)
 add_test(NAME check_layers
