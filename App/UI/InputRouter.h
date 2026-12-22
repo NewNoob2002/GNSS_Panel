@@ -30,8 +30,13 @@ class InputRouter {
     bool power_hold_ = false;
     const char* key_page_ = nullptr;
     App::InputAction pending_action_ = App::InputAction::None;
+    /** @brief 上次按键确认的时刻、页面与控件；指针只用于比较，不解引用。 */
+    uint64_t confirm_ms_ = 0;
+    const char* confirm_page_ = nullptr;
+    const lv_obj_t* confirm_focus_ = nullptr;
     lv_obj_t* pressed_ = nullptr;
     const char* pressed_page_ = nullptr;
     void dispatch_input(App::InputAction action);
+    bool stray_confirm(uint64_t now_ms) const;
 };
 }

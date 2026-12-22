@@ -134,9 +134,13 @@ void InputRouter::poll_keys(uint64_t now_ms) {
             pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
         return;
     }
-    if (sample.power != ButtonGesture::Action::None)
-        pending_action_ = sample.power == ButtonGesture::Action::Single ? InputAction::Confirm : InputAction::Commit;
-    else if (sample.function != ButtonGesture::Action::None)
+    if (sample.power != ButtonGesture::Action::None) {
+        /** @brief Power 不区分单双击，每次松手都是一次确认。 */
+        if (stray_confirm(now_ms))
+            return;
+        confirm_ms_ = now_ms;
+        pending_action_ = InputAction::Confirm;
+    } else if (sample.function != ButtonGesture::Action::None)
         pending_action_ = sample.function == ButtonGesture::Action::Single ? InputAction::NextFocus : InputAction::Back;
 }
 
@@ -145,9 +149,29 @@ bool InputRouter::run_pending() {
         return false;
     const auto action = pending_action_;
     pending_action_ = InputAction::None;
-    if (key_page_ == current_page())
-        on_input(action);
+    auto* current = manager_.getCurrentPage();
+    if (!group_ || !current || manager_.isSwitching() || key_page_ != current_page())
+        return true;
+    /** @brief 不经 on_input：其 cancel_keys 会清掉双击窗口，使 Function 第二击无法识别为返回。 */
+    if (action == InputAction::Confirm) {
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Function});
+        confirm_page_ = current_page();
+        confirm_focus_ = focused();
+    } else if (action == InputAction::Back && manager_.getStackDepth() <= 1) {
+        /** @brief 根页面没有上一级，第二击当作再切一次焦点，连续快按不丢步。 */
+        if (!current->onBackRequest())
+            dispatch_input(InputAction::NextFocus);
+        return true;
+    }
+    dispatch_input(action);
     return true;
+}
+
+/** @brief 习惯性快速双击 Power 时，第一击可能已切页或移走焦点，第二击不能落到新目标上；同一控件连点仍有效。 */
+bool InputRouter::stray_confirm(uint64_t now_ms) const {
+    constexpr uint64_t kGuardMs = 400;
+    return confirm_page_ && now_ms < confirm_ms_ + kGuardMs
+           && (confirm_page_ != current_page() || confirm_focus_ != focused());
 }
 
 const char* InputRouter::current_page() const {

@@ -22,5 +22,7 @@ class RecordConfig final : public PageBase {
     RecordConfigView view_{};
     std::unique_ptr<RecordConfigModel> model_;
     lv_timer_t* timer_ = nullptr;
+    bool toggled_ = false; ///< 本次进入后已有启停请求被接收，toggled_ms_ 有效。
+    uint32_t toggled_ms_ = 0;
 };
 } // namespace page

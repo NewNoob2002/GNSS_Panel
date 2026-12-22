@@ -20,20 +20,16 @@ ButtonGesture::Action ButtonGesture::sample(bool pressed, std::uint64_t now_ms) 
         }
         if (stable_) {
             double_armed_ = pending_click_ && changed_ms_ - first_release_ms_ <= double_click_ms;
+            pending_click_ = false;
         } else {
             if (double_armed_) {
-                pending_click_ = double_armed_ = false;
+                double_armed_ = false;
                 return Action::Double;
             }
             pending_click_ = true;
             first_release_ms_ = now_ms;
+            return Action::Single;
         }
-    }
-    // A second press begun within the window stays double, even if debounce/release crosses its end.
-    if (pending_click_ && !double_armed_ && now_ms - first_release_ms_ > double_click_ms
-        && (!raw_ || changed_ms_ - first_release_ms_ > double_click_ms)) {
-        pending_click_ = false;
-        return Action::Single;
     }
     return Action::None;
 }

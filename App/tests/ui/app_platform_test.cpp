@@ -241,6 +241,102 @@ wifi(bool on, bool pending) {
     DataProc_RunLoop();
     return true;
 }
+/** 一次板级按键：按 40 ms、松 50 ms；50 ms 只够去抖（20 ms）和一个导航节拍（20 ms），等双击窗口的实现会失败。 */
+void tap(App::Key key) {
+    active->on_key(key, true);
+    sample_keys(40);
+    active->on_key(key, false);
+    sample_keys(50);
+}
+/** 两键响应：单击不等双击窗口、首页连按不丢步、习惯性双击 Power 不误触新焦点或新页面。从首页开始并回到首页。 */
+void key_response(fixture::State& device) {
+    using Key = App::Key;
+    auto* group = lv_group_get_default();
+    const auto home_entry = [&](unsigned index) {
+        auto* target = lv_group_get_obj_by_index(group, index);
+        for (unsigned i = 0; i < 5 && active->focused() != target; ++i)
+            tap(Key::Function);
+        assert(active->focused() == target && on_page("Pages/Dialplate"));
+        sample_keys(500);
+    };
+    const auto requests = device_requests;
+    sample_keys(500);
+
+    // 首页：单击立即切焦点；快速连按每次都前进，五次回到原处。
+    auto* origin = active->focused();
+    const auto count = lv_group_get_obj_count(group);
+    assert(on_page("Pages/Dialplate") && count >= 4);
+    tap(Key::Function);
+    assert(active->focused() != origin);
+    for (unsigned i = 1; i < count; ++i)
+        tap(Key::Function);
+    assert(active->focused() == origin && on_page("Pages/Dialplate"));
+
+    // 首页双击 Power 进入记录页：默认焦点就是“开始”，第二击不得启动录制。
+    home_entry(1);
+    tap(Key::Power);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/RecordConfig") && focus_text(i18n::text(i18n::TextId::StartupStart)));
+    assert(device_requests == requests);
+
+    // 记录页双击“开始”：只发一次；等待期间焦点移到返回，第二击不得离页。
+    tap(Key::Power);
+    assert(device_requests == requests + 1 && record_requests.back().action == hal::RecordAction::Start);
+    tap(Key::Power);
+    sample_keys(500);
+    assert(device_requests == requests + 1 && on_page("Pages/RecordConfig"));
+    device.recorder.recording = device.recorder.reported_recording = true;
+    assert(set_device(device));
+    sample_keys(100);
+    choose(i18n::TextId::Stop);
+    tap(Key::Power);
+    assert(device_requests == requests + 2 && record_requests.back().action == hal::RecordAction::Stop);
+    device.recorder.recording = device.recorder.reported_recording = false;
+    assert(set_device(device));
+    sample_keys(500);
+
+    // 子页面：慢速两次单击只切焦点，双击返回。
+    tap(Key::Function);
+    sample_keys(300);
+    tap(Key::Function);
+    sample_keys(300);
+    assert(on_page("Pages/RecordConfig"));
+    tap(Key::Function);
+    assert(on_page("Pages/RecordConfig"));
+    tap(Key::Function);
+    sample_keys(1000);
+    assert(on_page("Pages/Dialplate") && device_requests == requests + 2);
+
+    // 工作页：同一控件快速连点逐次生效；中间夹一次 Power 的两次 Function 不是双击。
+    home_entry(0);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/WorkSettings"));
+    tap(Key::Function);
+    sample_keys(500);
+    for (unsigned i = 1; i <= 3; ++i) {
+        tap(Key::Power);
+        char protocol[64];
+        i18n::option_text(i18n::TextId::WorkRadioProtocolOptions,
+                          (device.work.protocol + i) % hal::kRadioProtocolCount, protocol, sizeof(protocol));
+        assert(focus_text(protocol));
+    }
+    sample_keys(500);
+    tap(Key::Function);
+    tap(Key::Power);
+    tap(Key::Function);
+    sample_keys(500);
+    assert(on_page("Pages/WorkSettings") && focus_text(i18n::text(i18n::TextId::Apply)));
+
+    // 双击“返回”按钮：回到首页后第二击不得再次进入。
+    tap(Key::Function);
+    sample_keys(500);
+    tap(Key::Power);
+    tap(Key::Power);
+    sample_keys(1000);
+    assert(on_page("Pages/Dialplate") && device_requests == requests + 2);
+}
 } // namespace
 
 int main() {
@@ -417,7 +513,7 @@ int main() {
         assert(app.back());
         advance(500);
 
-        // 固定参数只读；单击即开始/停止（双击同样有效），等待期间禁止重复请求。
+        // 固定参数只读；单击即开始/停止（Commit 同样有效），等待期间禁止重复请求。
         assert(app.show_page("Pages/RecordConfig"));
         advance(500);
         assert(focus_text(i18n::text(i18n::TextId::StartupStart)));
@@ -431,7 +527,7 @@ int main() {
         assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)));
         auto* record_dot = activity(lv_screen_active());
         assert(record_dot);
-        app.on_input(App::InputAction::Commit); // 等待期间按钮禁用、焦点在返回；双击也不会重复发送。
+        app.on_input(App::InputAction::Commit); // 等待期间按钮禁用、焦点在返回；Commit 也不会重复发送。
         assert(device_requests == 3);
         advance(15500);
         assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestTimeout)));
@@ -448,6 +544,8 @@ int main() {
         assert(app.back());
         advance(500);
         assert(on_page("Pages/Dialplate"));
+
+        key_response(device);
 
         // Wi-Fi: pending ("...") until the platform reports the applied state.
         assert(app.show_page("Pages/SystemDash"));
@@ -527,7 +625,7 @@ int main() {
         assert(find_text(app.focused(), i18n::text(i18n::TextId::ShutdownAction)));
         assert(!find_text(lv_screen_active(), i18n::text(i18n::TextId::RebootAction)));
         assert(lv_group_get_obj_count(lv_group_get_default()) == 1);
-        app.on_input(App::InputAction::Commit); // Double-click no longer confirms anything.
+        app.on_input(App::InputAction::Commit); // Commit does not confirm anything here.
         advance(100);
         assert(on_page("Pages/SystemDash") && !hal_test::snapshot<dp::Power>().pending);
         assert(find_text(app.focused(), i18n::text(i18n::TextId::ShutdownAction)));

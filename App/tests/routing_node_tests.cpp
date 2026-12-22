@@ -54,9 +54,9 @@ void buttons(DataNode& caller, Events& events) {
     assert(poll(120).power_held);
     level(false);
     assert(poll(130).power_held && poll(149).power_held);
-    assert(!poll(150).power_held);
+    const auto released = poll(150); // 去抖完成即单击，不等待双击窗口。
+    assert(!released.power_held && released.power == Action::Single);
     assert(poll(400).power == Action::None);
-    assert(poll(401).power == Action::Single);
     assert(poll(450).power == Action::None);
 
     /** @brief 回退时间钳制到最后一次采样，不能让无符号减法提前完成去抖。 */
@@ -65,14 +65,18 @@ void buttons(DataNode& caller, Events& events) {
     assert(!poll(519).power_held && poll(520).power_held);
     level(false);
     assert(poll(530).power_held && poll(2).power_held);
-    assert(!poll(550).power_held);
-    assert(poll(801).power == Action::Single);
+    assert(poll(550).power == Action::Single);
+    assert(poll(801).power == Action::None);
 
     level(true); poll(1000); poll(1020);
-    level(false); poll(1040); poll(1060);
+    level(false); poll(1040);
+    assert(poll(1060).power == Action::Single);
     level(true); poll(1080); poll(1100);
     level(false); poll(1120);
     assert(poll(1140).power == Action::Double);
+    level(true); poll(1160); poll(1180);
+    level(false); poll(1200);
+    assert(poll(1220).power == Action::Single); // 双击后的第三击重新计数。
     assert(poll(1500).power == Action::None);
 
     level(true); poll(1600); poll(1620);
@@ -82,9 +86,12 @@ void buttons(DataNode& caller, Events& events) {
     assert(poll(2000).power == Action::None);
 
     level(true, Key::Function); poll(2100); poll(2120);
-    level(false, Key::Function); poll(2140); poll(2160);
+    level(false, Key::Function); poll(2140);
+    assert(poll(2160).function == Action::Single);
     assert(dp::Button::notify(caller, {Op::Cancel, Key::Power}) == DataNode::RES_OK);
-    assert(poll(2411).function == Action::Single);
+    level(true, Key::Function); poll(2180); poll(2200);
+    level(false, Key::Function); poll(2220);
+    assert(poll(2240).function == Action::Double); // 取消 Power 不影响 Function 的双击窗口。
     level(true); poll(2500); poll(2520);
     assert(dp::Button::notify(caller, {Op::Cancel, Key::Both, false, true}) == DataNode::RES_OK);
     const auto cleared = poll(3000);

@@ -13,6 +13,7 @@ void RecordConfig::onInstalled() {
 
 void RecordConfig::onViewLoad() {
     model_ = std::make_unique<RecordConfigModel>();
+    toggled_ = false;
     if (!model_->init())
         app_fatal("RecordConfig", "Model initialization failed");
     view_.create(getRoot());
@@ -61,12 +62,19 @@ void RecordConfig::onLanguageChanged() {
         view_.stop();
 }
 
-// 开始与停止一致：单击即切换；双击（Commit）同样生效。等待主控确认期间不发第二个请求。
+// 开始与停止一致：单击即切换。等待主控确认期间不发第二个请求；平台同步接受时没有等待状态，
+// 因此接收后短时间内忽略再次切换，避免习惯性双击刚开始就停止。
 void RecordConfig::toggle() {
     const auto& recorder = model_->state().recorder;
     if (recorder.pending || !recorder.valid)
         return;
-    model_->toggle();
+    constexpr uint32_t kRepeatGuardMs = 400;
+    if (toggled_ && lv_tick_elaps(toggled_ms_) < kRepeatGuardMs)
+        return;
+    if (model_->toggle()) {
+        toggled_ = true;
+        toggled_ms_ = lv_tick_get();
+    }
 }
 
 void RecordConfig::onCommitRequest() {

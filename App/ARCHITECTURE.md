@@ -40,7 +40,7 @@ HC32、RK3506 显示应用（`Vendor/Linux/Apps/Display`）和 SDL 模拟器（`
 | Version | Board；1000 ms | 固件/硬件/构建/运行时长、产品能力与屏幕亮度 |
 | Init | Init；按需 | Begin/Record 保存最近一次结果；类型化 info/poll 查询元数据和轮询，不发布中间态 |
 | Settings | Board；初始化读取亮度、命令时写入 | 当前语言与本次运行的屏幕亮度，值变化时发布 |
-| Button | 应用线程输入采样 | 去抖、单/双击与 held；每次 Poll 发布一份动作/电平 |
+| Button | 应用线程输入采样 | 去抖、单/双击与 held；单击在松手去抖后立即给出，双击为 Single 后跟 Double；每次 Poll 发布一份动作/电平 |
 | PageNavi | 无设备 | 非 UI 请求的八项有界 FIFO；以数值 PageId 和已配置上界校验 |
 
 十个领域节点加 Button/PageNavi，共十二个 provider。轮询失败保留最近成功值，稳定值不重发；命令后立即采样 pending。Status/System/Device 聚合节点、200 ms 兼容重发、SystemService、ModelUtils 与粗快照已删除。日期与初始化类型分别由 DP_Clock、DP_Init 持有。
