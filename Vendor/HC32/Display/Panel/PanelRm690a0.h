@@ -17,7 +17,7 @@ class PanelRm690a0 {
     constexpr PanelRm690a0(SpiMaster& spi, Config config)
         : spi(spi), cs(config.cs), dc(config.dc), rst(config.rst), blk(config.blk), hasBacklight(config.blk != -1) {}
 
-    /** 完整重复本地旧库的双复位、初始化表、rotation 2；SPI 初始化失败返回 false，不初始化 DMA。 */
+    /** 完整重复本地旧库的双复位、初始化表、rotation 2；SPI 初始化失败或发送超时返回 false，不初始化 DMA。 */
     bool init();
     /** @brief 主循环中同步写入 DCS 0x51（0..255）；调用者保证无 DMA 或 SPI 在途。 */
     void setBrightness(uint8_t brightness);

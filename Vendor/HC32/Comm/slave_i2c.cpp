@@ -30,6 +30,7 @@ static uint32_t consumed_reads;
 static uint32_t last_progress_ms;
 static uint32_t polled_progress;
 static uint32_t last_rx_ms;
+static uint32_t response_published_ms;
 static bool initialized;
 static uint16_t pending_response_length;
 static bool response_reserved;
@@ -98,6 +99,7 @@ txBufferWrite(const uint8_t* buffer, uint16_t length) {
     tx_tail = 0;
     tx_head = length;
     response_reserved = false;
+    response_published_ms = millis();
     exit_critical(irq_state);
     return length;
 }
@@ -231,7 +233,6 @@ I2C_RXI_Callback() {
         rx_head = next;
     } else {
         ++slave_i2c_diagnostics.rx_overflow;
-        ++State::Diagnostics().i2c_errors;
     }
     ++slave_i2c_diagnostics.rx_bytes;
     ++progress_sequence;
@@ -314,6 +315,7 @@ slave_i2c_init() {
         reset_parser();
         last_progress_ms = millis();
         last_rx_ms = last_progress_ms;
+        response_published_ms = last_progress_ms; // 恢复后给主控完整的重读时间
         polled_progress = progress_sequence;
         I2C_Cmd(I2C_UNIT, ENABLE);
         I2C_IntCmd(I2C_UNIT, I2C_INT_MATCH_ADDR0 | I2C_INT_RX_FULL, ENABLE);
@@ -328,9 +330,31 @@ slave_i2c_init() {
     return result;
 }
 
+// 未读响应会占用发送缓冲并拒绝后续请求（含关机、复位），因此超时后丢弃。不调用 message_response_complete：
+// 主控没有收到，待确认的请求保持待确认，下次查询再上报。只在总线可用时计时：传输进行中或 BUSY 时主控
+// 无法重读，由事务结束或总线恢复处理。
+static void
+expire_response(uint32_t now) {
+    if (!initialized || SET == I2C_GetStatus(I2C_UNIT, I2C_FLAG_BUSY)) {
+        return;
+    }
+    const uint32_t irq_state = enter_critical();
+    if (txBufferAvailable() > 0 && !transaction_active && slave_state != SLAVE_TX
+        && now - response_published_ms >= SLAVE_RESPONSE_TIMEOUT_MS) {
+        tx_head = 0;
+        tx_tail = 0;
+        ++slave_i2c_diagnostics.expired_responses;
+    }
+    exit_critical(irq_state);
+}
+
 void
 slave_i2c_update() {
     const uint32_t now = millis();
+    // 接收溢出由中断计数，汇总到系统状态只在主循环进行。
+    State::Diagnostics().i2c_errors =
+        static_cast<uint16_t>(slave_i2c_diagnostics.rx_overflow + slave_i2c_diagnostics.recoveries);
+    expire_response(now);
     if (consumed_reads != completed_reads) {
         consumed_reads = completed_reads;
         message_response_complete(response_buffer, sizeof(response_buffer));
@@ -376,7 +400,6 @@ slave_i2c_update() {
     } else if (now - last_progress_ms >= 2000U) {
         slave_i2c_diagnostics.last_recovery_sr = I2C_UNIT->SR;
         ++slave_i2c_diagnostics.recoveries;
-        ++State::Diagnostics().i2c_errors;
         const uint32_t state = enter_critical();
         if (tx_has_response) {
             tx_tail = tx_start_tail;

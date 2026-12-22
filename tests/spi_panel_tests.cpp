@@ -463,6 +463,18 @@ main() {
     expectTrace({{"channel", DISABLE}, {"spi", DISABLE}, {"gpio", PB14, 1}});
     assert(display_dma_timeouts == 2);
 
+    // SPI 不再报告发送完成：等待有上限，之后的同步发送立即返回，面板初始化报告失败，重新初始化后恢复。
+    trace.clear();
+    testSpi.SR &= ~SPI_FLAG_TX_BUF_EMPTY;
+    board_display_panel.setBrightness(1);
+    assert(board_display_spi.stalled());
+    trace.clear();
+    board_display_panel.setBrightness(1);
+    expectTrace({{"gpio", PB14, 0}, {"gpio", PB1, 0}, {"gpio", PB1, 1}, {"gpio", PB14, 1}});
+    assert(!board_display_panel.init());
+    testSpi.SR |= SPI_FLAG_TX_BUF_EMPTY;
+    assert(board_display_panel.init() && !board_display_spi.stalled());
+
     if (PRODUCT_DISPLAY_X_SHIFT != 0) {
         trace.clear();
         flush({292, 0, 293, 1});

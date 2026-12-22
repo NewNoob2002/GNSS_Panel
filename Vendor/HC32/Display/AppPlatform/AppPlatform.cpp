@@ -13,6 +13,9 @@
 #if defined(HC32_LOG_ENABLED)
 #include "AppLogSink.h"
 #endif
+#if !defined(LVGL_SIMULATOR)
+#include <fault.h>
+#endif
 
 namespace {
 
@@ -61,8 +64,7 @@ app_fatal(const char* module, const char* reason) {
     (void)module;
     (void)reason;
 #endif
-    HAL_NVIC_SystemReset();
-    while (true) {}
+    fault_reset(FAULT_APP, __builtin_return_address(0));
 }
 #endif
 
