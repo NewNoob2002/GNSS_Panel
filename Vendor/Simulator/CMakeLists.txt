@@ -46,16 +46,7 @@ add_subdirectory(${REPO_ROOT}/Vendor/HostLog host_log)
 
 if(SIM_BACKEND STREQUAL "Demo")
     add_subdirectory(${REPO_ROOT}/Vendor/Linux/Apps/Display/Backends/Demo demo_backend)
-
-    add_executable(main main.cpp)
-    add_executable(sim::main ALIAS main)
-    target_include_directories(main PRIVATE ${CMAKE_CURRENT_LIST_DIR})
-    target_compile_definitions(main PRIVATE
-        LV_CONF_PATH="${CMAKE_CURRENT_LIST_DIR}/lv_conf.h"
-        LVGL_SIMULATOR
-        SIM_BACKEND_DEMO=1
-    )
-    target_link_libraries(main PRIVATE linux::demo_backend)
+    set(SIM_BACKEND_LIBS linux::demo_backend)
 else()
     set(SIM_PRODUCT_DIR ${HC32_DIR}/Products/${SIM_PRODUCT})
     file(STRINGS "${SIM_PRODUCT_DIR}/product.cmake" PROJECT_VERSION_LINE
@@ -73,7 +64,6 @@ else()
     # LVGL_SIMULATOR 经端口传给 hc32::app_platform 等共享目标，使其走模拟器日志与 SDL 输入分支。
     target_compile_definitions(sim_hardware_port INTERFACE
         LVGL_SIMULATOR
-        SIM_BACKEND_DEMO=0
     )
     target_include_directories(sim_hardware_port INTERFACE
         ${CMAKE_CURRENT_SOURCE_DIR}/HAL
@@ -87,17 +77,18 @@ else()
     add_library(sim::hal ALIAS sim_hal)
     target_link_libraries(sim_hal PUBLIC sim::hardware_port proj::options app::ui hc32::state hc32::power_policy)
 
-    add_executable(main main.cpp)
-    add_executable(sim::main ALIAS main)
-    target_include_directories(main PRIVATE ${CMAKE_CURRENT_LIST_DIR})
-    target_compile_definitions(main PRIVATE
-        LV_CONF_PATH="${CMAKE_CURRENT_LIST_DIR}/lv_conf.h"
-        LVGL_SIMULATOR
-        SIM_BACKEND_DEMO=0
-    )
-    target_link_libraries(main PRIVATE sim::hal hc32::app_platform hc32::power_policy hc32::state)
+    set(SIM_BACKEND_LIBS sim::hal hc32::app_platform hc32::power_policy hc32::state)
 endif()
-target_link_libraries(main PRIVATE host::log)
+
+# 两个后端实现同一份 Backend.h，入口与 SDL 代码不区分后端。
+add_executable(main main.cpp SdlWindow.cpp SdlInput.cpp Backend${SIM_BACKEND}.cpp)
+add_executable(sim::main ALIAS main)
+target_include_directories(main PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+target_compile_definitions(main PRIVATE
+    LV_CONF_PATH="${CMAKE_CURRENT_LIST_DIR}/lv_conf.h"
+    LVGL_SIMULATOR
+)
+target_link_libraries(main PRIVATE ${SIM_BACKEND_LIBS} host::log)
 target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 if(TARGET PkgConfig::SDL2)
     target_link_libraries(lvgl PUBLIC PkgConfig::SDL2)

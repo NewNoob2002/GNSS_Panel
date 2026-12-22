@@ -33,7 +33,7 @@ OWNERS["Confirm"] = OWNERS["Host"]
 EXEMPT = (
     "Vendor/HC32/Platform/State/",
     "tests/",
-    "Vendor/Simulator/main.cpp",
+    "Vendor/Simulator/BackendBoard.cpp",
     "Vendor/Simulator/HAL/",
 )
 SOURCES = ("Vendor/HC32", "Vendor/Simulator")

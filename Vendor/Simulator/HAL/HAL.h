@@ -1,6 +1,6 @@
 #pragma once
 // 模拟器的 HAL 声明：电源时序直接编译固件的 Platform/HAL/HAL_Power.cpp（经 CMake 强制包含本文件，
-// 并屏蔽固件 HAL.h 的硬件依赖）；电池、充电与按键由 main.cpp 模拟。
+// 并屏蔽固件 HAL.h 的硬件依赖）；电池、充电与按键由 BackendBoard.cpp 模拟。
 #define __HAL_H // 固件 HAL.h 的包含保护：在模拟器中不展开
 
 #include "Log.h"
