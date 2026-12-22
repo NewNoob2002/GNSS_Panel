@@ -33,7 +33,7 @@ Vendor/Linux/Apps/Display/ RK3506 屏幕应用、Backends/Demo 演示后端与�
 
 构建组织遵循 [CMake 分层构建架构](build_architecture.md)。按阶段 3.3c 实施完整分层与解耦：`Frameworks/{DataBroker,DeviceManager,PageManager,ResourceManager}/CMakeLists.txt` 分别提供 `fw::databroker`、`fw::devicemanager`、`fw::pagemanager`、`fw::resourcemanager`；App 提供 `app::core`、`app::i18n`、`app::log`、`app::dialplate`、`app::ui`；编译选项统一通过 `proj::options` 提供；HC32 平台按 4.1–4.10 子层拆分并提供 `hc32::*` 别名。主机测试与模拟器通过 `Vendor/HC32/cmake/portable.cmake` 链接便携目标与替身接口，完全消除跨模块按路径编译源文件与全局包含路径。`tests/check_layers.py` 负责自动化分层架构校验。
 
-HC32、Simulator、Linux 与 `tests/` 共用 `cmake/lvgl.cmake` 的 `project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])`，通过 `LV_BUILD_CONF_PATH` 选择平台配置并原样添加上游目录。平台只链接 `lvgl::lvgl`，Linux benchmark 额外链接 `lvgl::demos`；不再手工收集 LVGL 或 demos 源文件。示例、ThorVG、安装、测试与依赖发现/下载开关统一关闭，`DEMOS` 仅由 `RK3506_LVGL_DEMO=ON` 启用。应用和平台继续使用 `LV_DISABLE_API_MAPPING`，HC32 debug 的 LVGL 继续使用 `-Os`。
+HC32、Simulator、Linux 与 `tests/` 共用 `cmake/lvgl.cmake` 的 `project_add_lvgl(<lv_conf.h 绝对路径> [DEMOS])`，通过 `LV_BUILD_CONF_PATH` 选择平台配置并原样添加上游目录。控件、字体与绘制格式由 `cmake/lvgl/lv_conf_common.h` 统一开关，各平台的 `lv_conf.h` 只定义内存、刷新周期、断言、日志与监控，再包含该文件；新增控件只改公共文件，三个平台同时生效。平台只链接 `lvgl::lvgl`，Linux benchmark 额外链接 `lvgl::demos`；不再手工收集 LVGL 或 demos 源文件。示例、ThorVG、安装、测试与依赖发现/下载开关统一关闭，`DEMOS` 仅由 `RK3506_LVGL_DEMO=ON` 启用。应用和平台继续使用 `LV_DISABLE_API_MAPPING`，HC32 debug 的 LVGL 继续使用 `-Os`。
 
 依赖只能自上而下：`Products` → `Display`/`Comm` → `Platform`/`Libraries`。`Vendor/HC32/Platform/` 不包含 LVGL 或 `App/` 头文件；为此做了以下解耦：
 

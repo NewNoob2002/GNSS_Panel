@@ -1,0 +1,116 @@
+/**
+ * @file lv_conf_common.h 各平台共用的 LVGL v9.6.0 配置，依据上游 lv_conf_template.h 重建。
+ *
+ * 共享应用（App/）能用的渲染格式、字体与控件只在这里开关，固件、Linux 与模拟器因此一致：
+ * 模拟器能编译的控件，固件也一定有。平台的 lv_conf.h 只定义内存、刷新周期、断言、日志与监控，
+ * 然后包含本文件。未在两处定义的选项取上游默认值。
+ */
+#ifndef LV_CONF_COMMON_H
+#define LV_CONF_COMMON_H
+
+/* 渲染与内存 */
+#define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
+#define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
+#define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
+#define LV_COLOR_DEPTH 16
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
+#define LV_USE_OS LV_OS_NONE
+#define LV_DPI_DEF 130
+#define LV_COLOR_MIX_ROUND_OFS 0
+#define LV_DRAW_BUF_STRIDE_ALIGN 1
+#define LV_DRAW_BUF_ALIGN 4
+#define LV_DRAW_SW_LAYER_SIMPLE_BUF_SIZE 24576
+#define LV_DRAW_SW_COMPLEX 1
+#define LV_DRAW_SW_CIRCLE_CACHE_SIZE 4
+#define LV_CACHE_DEF_SIZE 0
+#define LV_IMAGE_HEADER_CACHE_DEF_CNT 0
+#define LV_BIN_DECODER_RAM_LOAD 0
+#define LV_USE_OBSERVER 1
+#define LV_USE_OBJ_ID 0
+#define LV_USE_OBJ_NAME 0
+#define LV_USE_OBJ_PROPERTY 0
+#define LV_USE_FLOAT 0
+#define LV_USE_MATRIX 0
+#define LV_USE_VECTOR_GRAPHIC 0
+#define LV_USE_THORVG 0
+#define LV_USE_THEME_DEFAULT 1
+#define LV_USE_THEME_SIMPLE 0
+#define LV_USE_THEME_MONO 0
+#define LV_THEME_DEFAULT_DARK 1
+#define LV_THEME_DEFAULT_GROW 0
+#define LV_THEME_DEFAULT_TRANSITION_TIME 80
+#define LV_USE_FLEX 1
+#define LV_FONT_MONTSERRAT_10 0
+/* 默认字体仅作兜底；内置 Unscii 保持 LVGL 独立于应用资源。 */
+#define LV_FONT_UNSCII_8 1
+#define LV_FONT_DEFAULT LV_FONT_DEFAULT_UNSCII_8
+#define LV_LABEL_TEXT_SELECTION 1
+#define LV_LABEL_LONG_TXT_HINT 1
+#define LV_USE_ASSERT_NULL 1
+#define LV_USE_ASSERT_MALLOC 1
+#define LV_TXT_BREAK_CHARS " ,.;:-_"
+#define LV_DRAW_SW_SUPPORT_RGB565 1
+#define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 0
+#define LV_DRAW_SW_SUPPORT_RGB565A8 1
+#define LV_DRAW_SW_SUPPORT_ARGB8888 1
+#define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0
+#define LV_DRAW_SW_SUPPORT_L8 0
+#define LV_DRAW_SW_SUPPORT_AL88 0
+#define LV_DRAW_SW_SUPPORT_A8 1
+#define LV_DRAW_SW_SUPPORT_I1 0
+
+/* 控件只启用应用用到的几种。上游 benchmark 需要全部控件及其字体、绘制格式，
+ * 由平台定义 LV_CONF_UPSTREAM_WIDGETS 后取上游默认值。 */
+#ifndef LV_CONF_UPSTREAM_WIDGETS
+#define LV_FONT_MONTSERRAT_14 0
+#define LV_USE_GRID 0
+#define LV_DRAW_SW_SUPPORT_RGB888 0
+#define LV_DRAW_SW_SUPPORT_XRGB8888 0
+#define LV_USE_3DTEXTURE 0
+#define LV_USE_ANIMIMG 1
+#define LV_USE_ARC 1
+#define LV_USE_ARCLABEL 0
+#define LV_USE_BAR 0
+#define LV_USE_BARCODE 0
+#define LV_USE_BUTTON 0
+#define LV_USE_BUTTONMATRIX 0
+#define LV_USE_CALENDAR 0
+#define LV_USE_CALENDAR_HEADER_ARROW 0
+#define LV_USE_CALENDAR_HEADER_DROPDOWN 0
+#define LV_USE_CALENDAR_CHINESE 0
+#define LV_USE_CANVAS 0
+#define LV_USE_CHART 0
+#define LV_USE_CHECKBOX 0
+#define LV_USE_DROPDOWN 0
+#define LV_USE_FFMPEG 0
+#define LV_USE_GIF 0
+#define LV_USE_GLTF 0
+#define LV_USE_GSTREAMER 0
+#define LV_USE_IMAGE 1
+#define LV_USE_IMAGEBUTTON 0
+#define LV_USE_IME_PINYIN 0
+#define LV_USE_KEYBOARD 0
+#define LV_USE_LABEL 1
+#define LV_USE_LED 0
+#define LV_USE_LINE 0
+#define LV_USE_LIST 0
+#define LV_USE_LOTTIE 0
+#define LV_USE_MENU 0
+#define LV_USE_MSGBOX 0
+#define LV_USE_QRCODE 0
+#define LV_USE_RLOTTIE 0
+#define LV_USE_ROLLER 0
+#define LV_USE_SCALE 0
+#define LV_USE_SLIDER 0
+#define LV_USE_SPAN 0
+#define LV_USE_SPINBOX 0
+#define LV_USE_SPINNER 0
+#define LV_USE_SWITCH 0
+#define LV_USE_TEXTAREA 0
+#define LV_USE_TABLE 0
+#define LV_USE_TABVIEW 0
+#define LV_USE_TILEVIEW 0
+#define LV_USE_WIN 0
+#endif
+
+#endif

@@ -1,116 +1,17 @@
-/** @file lv_conf.h LVGL v9.6.0 平台配置，依据上游 lv_conf_template.h 重建。 */
+/** @file lv_conf.h HC32 的 LVGL 配置；与其他平台共用的部分在 lv_conf_common.h。 */
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
-/* 渲染、内存和控件仅使用原平台功能所需的配置。 */
-#define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-#define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
-#define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
-#define LV_COLOR_DEPTH 16
-#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
-#define LV_USE_OS LV_OS_NONE
-#define LV_DPI_DEF 130
-#define LV_COLOR_MIX_ROUND_OFS 0
-#define LV_DRAW_BUF_STRIDE_ALIGN 1
-#define LV_DRAW_BUF_ALIGN 4
-#define LV_DRAW_SW_LAYER_SIMPLE_BUF_SIZE 24576
-#define LV_DRAW_SW_COMPLEX 1
-#define LV_DRAW_SW_CIRCLE_CACHE_SIZE 4
-#define LV_CACHE_DEF_SIZE 0
-#define LV_IMAGE_HEADER_CACHE_DEF_CNT 0
-#define LV_BIN_DECODER_RAM_LOAD 0
-#define LV_USE_OBSERVER 1
-#define LV_USE_OBJ_ID 0
-#define LV_USE_OBJ_NAME 0
-#define LV_USE_OBJ_PROPERTY 0
-#define LV_USE_FLOAT 0
-#define LV_USE_MATRIX 0
-#define LV_USE_VECTOR_GRAPHIC 0
-#define LV_USE_THORVG 0
-#define LV_USE_THEME_DEFAULT 1
-#define LV_USE_THEME_SIMPLE 0
-#define LV_USE_THEME_MONO 0
-#define LV_THEME_DEFAULT_DARK 1
-#define LV_THEME_DEFAULT_GROW 0
-#define LV_THEME_DEFAULT_TRANSITION_TIME 80
-#define LV_USE_FLEX 1
-#define LV_USE_GRID 0
-#define LV_FONT_MONTSERRAT_10 0
-#define LV_FONT_MONTSERRAT_14 0
-/* 默认字体仅作兜底；内置 Unscii 保持 LVGL 独立于应用资源。 */
-#define LV_FONT_UNSCII_8 1
-#define LV_FONT_DEFAULT LV_FONT_DEFAULT_UNSCII_8
-#define LV_LABEL_TEXT_SELECTION 1
-#define LV_LABEL_LONG_TXT_HINT 1
-#define LV_USE_ASSERT 0
-#define LV_USE_ASSERT_NULL 1
-#define LV_USE_ASSERT_MALLOC 1
-#define LV_TXT_BREAK_CHARS " ,.;:-_"
-#define LV_DRAW_SW_SUPPORT_RGB565 1
-#define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 0
-#define LV_DRAW_SW_SUPPORT_RGB565A8 1
-#define LV_DRAW_SW_SUPPORT_RGB888 0
-#define LV_DRAW_SW_SUPPORT_XRGB8888 0
-#define LV_DRAW_SW_SUPPORT_ARGB8888 1
-#define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0
-#define LV_DRAW_SW_SUPPORT_L8 0
-#define LV_DRAW_SW_SUPPORT_AL88 0
-#define LV_DRAW_SW_SUPPORT_A8 1
-#define LV_DRAW_SW_SUPPORT_I1 0
-#define LV_USE_3DTEXTURE 0
-#define LV_USE_ANIMIMG 1
-#define LV_USE_ARC 1
-#define LV_USE_ARCLABEL 0
-#define LV_USE_BAR 0
-#define LV_USE_BARCODE 0
-#define LV_USE_BUTTON 0
-#define LV_USE_BUTTONMATRIX 0
-#define LV_USE_CALENDAR 0
-#define LV_USE_CALENDAR_HEADER_ARROW 0
-#define LV_USE_CALENDAR_HEADER_DROPDOWN 0
-#define LV_USE_CALENDAR_CHINESE 0
-#define LV_USE_CANVAS 0
-#define LV_USE_CHART 0
-#define LV_USE_CHECKBOX 0
-#define LV_USE_DROPDOWN 0
-#define LV_USE_FFMPEG 0
-#define LV_USE_GIF 0
-#define LV_USE_GLTF 0
-#define LV_USE_GSTREAMER 0
-#define LV_USE_IMAGE 1
-#define LV_USE_IMAGEBUTTON 0
-#define LV_USE_IME_PINYIN 0
-#define LV_USE_KEYBOARD 0
-#define LV_USE_LABEL 1
-#define LV_USE_LED 0
-#define LV_USE_LINE 0
-#define LV_USE_LIST 0
-#define LV_USE_LOTTIE 0
-#define LV_USE_MENU 0
-#define LV_USE_MSGBOX 0
-#define LV_USE_QRCODE 0
-#define LV_USE_RLOTTIE 0
-#define LV_USE_ROLLER 0
-#define LV_USE_SCALE 0
-#define LV_USE_SLIDER 0
-#define LV_USE_SPAN 0
-#define LV_USE_SPINBOX 0
-#define LV_USE_SPINNER 0
-#define LV_USE_SWITCH 0
-#define LV_USE_TEXTAREA 0
-#define LV_USE_TABLE 0
-#define LV_USE_TABVIEW 0
-#define LV_USE_TILEVIEW 0
-#define LV_USE_WIN 0
 #define LV_MEM_SIZE (96U * 1024U)
 #define LV_DEF_REFR_PERIOD 16
+#define LV_USE_ASSERT 0
 
 /* 监控仅在调试固件启用，不改变发布版界面。 */
 #ifdef __CORE_DEBUG
 #define LV_USE_LOG 1
-#define LV_LOG_PRINTF        0
+#define LV_LOG_PRINTF 0
 /* MCU 保持 WARN 下限，避免逐帧 TRACE 占满 RTT 非阻塞缓冲。 */
-#define LV_LOG_LEVEL         LV_LOG_LEVEL_WARN
+#define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_USE_FILE_LINE 0
 #define LV_USE_SYSMON 1
 #define LV_USE_PERF_MONITOR 1
@@ -122,5 +23,7 @@
 #define LV_USE_PERF_MONITOR 0
 #define LV_USE_MEM_MONITOR 0
 #endif
+
+#include "lv_conf_common.h"
 
 #endif
