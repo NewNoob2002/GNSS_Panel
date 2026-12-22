@@ -10,6 +10,7 @@
     ./build.py hc32 -c all                全部固件的 Debug 与 Release
     ./build.py tests linux-host --test    编译并运行主机测试
     ./build.py x1pro-release -D OEM=demo  向 CMake 透传缓存变量
+    ./build.py --gate                     合并前门禁（本地与 CI 共用），可加目标缩小范围
 
 退出码：全部成功为 0；有目标失败为 1；参数或环境错误为 2；Ctrl+C 中断为 130。
 """
@@ -60,8 +61,11 @@ PROGRESS = re.compile(r"^\[(\d+)/(\d+)\]")
 WARNING = re.compile(r": (warning|警告)[:：] ?")
 ERROR = re.compile(r"(: (fatal |致命)?(error|错误)[:：] ?|^FAILED: |undefined reference|^CMake Error"
                    r"|ninja: error|\(Failed\)$)")
-TESTS = re.compile(r"\d+% tests passed, .*")
+TESTS = re.compile(r"\d+% tests passed.*")  # CTest 4 起不再有逗号
 MEMORY = re.compile(r"^\s*(FLASH|RAM):\s+([\d.]+ [KM]?B)\s+([\d.]+ [KM]?B)\s+([\d.]+)%")
+# 固件必须保留的最小余量（字节）。RAM 占用已含链接脚本预留的堆和栈。放宽需在提交说明写明原因。
+MIN_FREE = {"FLASH": 16 * 1024, "RAM": 8 * 1024}
+UNITS = {"B": 1, "KB": 1024, "MB": 1024 * 1024}
 
 
 def usage_error(message):
@@ -273,6 +277,35 @@ def read_cache(build_dir):
     return values
 
 
+def moved_from(target):
+    """构建目录若由其他路径的源码配置（仓库改名或移动），返回旧路径，否则返回空串。"""
+    try:
+        text = (target.build_dir / "CMakeCache.txt").read_text(errors="replace")
+    except OSError:
+        return ""
+    match = re.search(r"^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$", text, re.M)
+    source = ROOT / target.source if target.source else ROOT
+    return match[1] if match and Path(match[1]) != source else ""
+
+
+def to_bytes(text):
+    value, unit = text.split()
+    return round(float(value) * UNITS[unit])
+
+
+def over_budget(memory):
+    """返回余量低于 MIN_FREE 的区域说明。"""
+    problems = []
+    for region, required in MIN_FREE.items():
+        if region not in memory:
+            problems.append(f"没有 {region} 占用数据，无法检查余量，请加 --clean 重新链接")
+            continue
+        free = to_bytes(memory[region]["total"]) - to_bytes(memory[region]["used"])
+        if free < required:
+            problems.append(f"{region} 余量 {free} 字节，低于要求的 {required} 字节")
+    return problems
+
+
 def find_artifacts(target):
     """固件名取自配置时导出的清单：版本切换后目录里会残留其他版本，文件时间不可靠。"""
     if target.group == "hc32":
@@ -323,13 +356,19 @@ def build_target(target, args, run_dir):
     cmake = ["cmake"]
     configure = cmake + (["--preset", target.name] if target.source is None else
                          ["-S", target.source, "-B", target.build_dir, "-G", "Ninja"])
+    old_source = moved_from(target)
+    if old_source:
+        print(f"  构建目录来自旧路径 {old_source}，将重新配置；以前用 -D 写入的选项需重新指定")
+        configure.append("--fresh")
     configure += [f"-D{item}" for item in args.define]
     build = cmake + ["--build"] + (["--preset", target.name] if target.source is None else [target.build_dir])
     if args.jobs:
         build += ["-j", str(args.jobs)]
     if args.clean:
         build.append("--clean-first")
-    test = ["ctest", "--test-dir", target.build_dir, "--output-on-failure"]
+    test = ["ctest", "--test-dir", target.build_dir, "--output-on-failure", "-j", str(args.jobs or os.cpu_count() or 1)]
+    if target.group == "simulator":  # 模拟器工程没有注册 CTest，用无窗口冒烟代替
+        test = [sys.executable, "tests/simulator_smoke.py", target.build_dir / "bin" / "main"]
 
     if args.dry_run:
         for command in (configure, build) + ((test,) if args.test else ()):
@@ -356,7 +395,8 @@ def build_target(target, args, run_dir):
             ok, result["seconds"]["build"] = step.run(build, "编译", dict(os.environ, CCACHE_STATSLOG=str(stats_path)))
         cache = ccache_stats(stats_path)
         # 分组里可能混入没有注册测试的目标（如 HC32 固件），这里跳过而非判失败。
-        if ok and args.test and (target.build_dir / "CTestTestfile.cmake").exists():
+        testable = target.group == "simulator" or (target.build_dir / "CTestTestfile.cmake").exists()
+        if ok and args.test and testable:
             ok, result["seconds"]["test"] = step.run(test, "测试")
     result["seconds"]["total"] = time.monotonic() - started
     result["warnings"] = len(step.warnings)
@@ -367,6 +407,11 @@ def build_target(target, args, run_dir):
 
     if ok:
         collect_outputs(target, result, step, previous)
+        problems = over_budget(result["memory"]) if target.group == "hc32" else []
+        if args.gate and step.warnings:
+            problems += ["门禁不允许编译告警：", *sorted(step.warnings)]
+        if problems:
+            ok, step.errors, result["status"] = False, problems, "failed"
     report_target(result, step, previous)
     if ok:
         (target.build_dir / REPORT_NAME).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -430,6 +475,16 @@ def print_summary(results, run_dir, elapsed):
     print(f"总耗时 {elapsed:.1f}s；成功 {sum(i['status'] == 'ok' for i in results)}/{len(results)}"
           + (f"；未成功：{' '.join(failed)}" if failed else ""))
     print(f"日志目录 {run_dir}")
+
+
+def whitespace_problems():
+    """检查相对 origin/master 的全部改动（含未提交）有无多余空白和冲突标记；上游源码除外。"""
+    base = capture("git", "merge-base", "origin/master", "HEAD")
+    if not base:
+        return "找不到 origin/master，无法确定检查范围"
+    result = subprocess.run(["git", "-c", "core.whitespace=cr-at-eol", "diff", "--check", base, "--", ".", ":!External"],
+                            cwd=ROOT, capture_output=True, text=True, errors="replace")
+    return (result.stdout + result.stderr).strip() if result.returncode else ""
 
 
 def run_order(path):
@@ -589,10 +644,17 @@ def parse_args(argv):
                         help="透传给 CMake 的缓存变量，会保留在该构建目录，可重复")
     parser.add_argument("--clean", action="store_true", help="先清理目标再编译")
     parser.add_argument("--test", action="store_true", help="编译后运行 ctest（没有测试的目标跳过）")
+    parser.add_argument("--gate", action="store_true",
+                        help="合并前门禁：-c all --test，告警视为失败，并检查空白错误；不写目标时为 all")
     parser.add_argument("--fail-fast", action="store_true", help="首个失败后停止，默认继续编译其余目标")
     parser.add_argument("-v", "--verbose", action="store_true", help="实时显示完整编译输出")
     parser.add_argument("--dry-run", action="store_true", help="只显示将执行的命令")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.gate:
+        args.targets = args.targets or ["all"]
+        args.config = "all"
+        args.test = True
+    return args
 
 
 def main():
@@ -648,12 +710,15 @@ def main():
     results += [{"target": t.name, "status": "skipped"} for t in selected[len(results):]]
     print()
     print_summary(results, run_dir, time.monotonic() - started)
+    whitespace = whitespace_problems() if args.gate and not interrupted else ""
+    if whitespace:
+        print(f"[失败] 空白检查\n{whitespace}")
     summary = {"finished": datetime.datetime.now().isoformat(timespec="seconds"),
                "commit": capture("git", "rev-parse", "HEAD"), "results": results}
     (run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     if interrupted:
         return 130
-    return 0 if all(item["status"] == "ok" for item in results) else 1
+    return 0 if all(item["status"] == "ok" for item in results) and not whitespace else 1
 
 
 if __name__ == "__main__":

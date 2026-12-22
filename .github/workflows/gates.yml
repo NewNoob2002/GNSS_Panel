@@ -1,0 +1,58 @@
+# 合并前门禁。检查内容全部在 build.py --gate，本地与 CI 执行同一条命令。
+# Arch 容器的主机 GCC/CMake 与开发机（CachyOS）接近；ARM 工具链固定为开发机同一版本，保证体积可比。
+name: gates
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ARM_GCC_VERSION: 15.3.rel2
+  ARM_GCC_SHA256: 463df9665c246fa13bab2102115bbf83440661b6eb70b44f3dfd4712ca30037a
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 45
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - name: Install host tools
+        run: pacman -Syu --noconfirm --needed base-devel git cmake ninja python ccache sdl2-compat
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 空白检查需要与 origin/master 的 merge-base
+      - name: Install Arm GNU toolchain
+        run: |
+          name=arm-gnu-toolchain-$ARM_GCC_VERSION-x86_64-arm-none-eabi
+          curl -fsSL --retry 3 -o /tmp/arm.tar.xz \
+            "https://gitlab.arm.com/api/v4/projects/tooling%2Fgnu-toolchains-for-arm/packages/generic/gnu-toolchain/$ARM_GCC_VERSION/$name.tar.xz"
+          echo "$ARM_GCC_SHA256  /tmp/arm.tar.xz" | sha256sum -c
+          mkdir -p /opt/arm
+          tar -xJf /tmp/arm.tar.xz -C /opt/arm --strip-components=1
+          echo /opt/arm/bin >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+      - name: Run gate
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ./build.py --gate
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: build/logs/

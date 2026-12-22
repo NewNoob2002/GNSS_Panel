@@ -96,6 +96,7 @@ X1Pro 与 XBase 当前发布版本为 **3.0.0**，X1 保持 **1.30**；变化见
 ./build.py x1pro xbase -c release     # 多个固件的 Release
 ./build.py hc32 -c all                # 全部固件的 Debug 与 Release
 ./build.py tests linux-host --test    # 编译并运行主机测试
+./build.py --gate                     # 合并前门禁，与 CI 相同；开发中可缩小范围，如 --gate x1pro tests
 ./build.py x1pro-release -D OEM=demo  # 透传 CMake 变量（写入该构建目录的缓存，之后保持生效）
 ```
 

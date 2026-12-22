@@ -82,6 +82,53 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(build.find_artifacts(build.Target("x", "x", "hc32", root)), [])
 
 
+class BudgetTests(unittest.TestCase):
+    """余量不足或没有数据都不能通过。"""
+
+    @staticmethod
+    def memory(flash, ram):
+        return {"FLASH": {"used": f"{flash} B", "total": "456 KB"}, "RAM": {"used": f"{ram} B", "total": "188 KB"}}
+
+    def test_exact_margin_passes(self):
+        self.assertEqual(build.over_budget(self.memory(440 * 1024, 180 * 1024)), [])
+
+    def test_one_byte_short_fails(self):
+        problems = build.over_budget(self.memory(440 * 1024 + 1, 180 * 1024 + 1))
+        self.assertEqual([p.split()[0] for p in problems], ["FLASH", "RAM"])
+
+    def test_missing_data_fails(self):
+        self.assertEqual(len(build.over_budget({})), 2)
+
+
+class MovedSourceTests(unittest.TestCase):
+    """仓库移动后旧缓存必须识别出来，正常缓存不得触发重新配置。"""
+
+    def check(self, home, source=None):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={home}\n", encoding="utf-8")
+            return build.moved_from(build.Target("x", "x", "tests", Path(directory), source))
+
+    def test_detects_only_foreign_source(self):
+        self.assertEqual(self.check("/old/repo"), "/old/repo")
+        self.assertEqual(self.check(build.ROOT), "")
+        self.assertEqual(self.check(build.ROOT / "App" / "tests", "App/tests"), "")
+
+    def test_missing_cache_is_new_build(self):
+        self.assertEqual(build.moved_from(build.Target("x", "x", "tests", Path("/nonexistent"))), "")
+
+
+class GateTests(unittest.TestCase):
+    def test_ctest_summary_formats(self):
+        """CTest 4 与旧版的汇总行都要能显示。"""
+        for line in ("100% tests passed out of 35", "90% tests passed, 1 tests failed out of 10"):
+            self.assertTrue(build.TESTS.search(line))
+
+    def test_gate_defaults_and_narrowing(self):
+        args = build.parse_args(["--gate"])
+        self.assertEqual((args.targets, args.config, args.test), (["all"], "all", True))
+        self.assertEqual(build.parse_args(["--gate", "tests"]).targets, ["tests"])
+
+
 class CacheStatsTests(unittest.TestCase):
     """命中率只来自本目标的统计文件。"""
 

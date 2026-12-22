@@ -47,12 +47,9 @@ Follow existing naming: lower_snake_case for C-style functions such as `slave_i2
 
 ## Testing Guidelines
 
-Host regression tests live in `tests/` (sanitizers enabled) and `App/tests/`. Treat successful GCC builds of every affected HC32 product plus the host tests as the minimum validation:
+Host regression tests live in `tests/` (sanitizers enabled) and `App/tests/`. The single merge gate is `./build.py --gate`; CI runs the same command. It builds every target, runs CTest and the simulator smoke tests (layer and state-ownership checks included), and fails on compiler warnings, insufficient Flash/RAM margin (`MIN_FREE` in `build.py`) or whitespace errors.
 
-- `cmake --build --preset x1-debug`, `x1pro-debug`, `xbase-debug` (and the matching `-release` presets)
-- `ctest --test-dir build/host-tests --output-on-failure`
-- `ctest --test-dir build/app-core-tests --output-on-failure`
-- `python3 tests/check_layers.py .` (after configuring the build directories it inspects; see `docs/build_architecture.md`)
+While developing, narrow it to the affected targets, for example `./build.py --gate x1pro tests`; run the full gate before merging. Add new checks to `build.py` or CTest instead of listing commands elsewhere, and state any `MIN_FREE` change in the commit message.
 
 Changes in `Vendor/HC32/Platform/`, `Vendor/HC32/Comm/` or `Vendor/HC32/Libraries/` affect all three HC32 products and must be built for all of them. Changes in `App/` or `Frameworks/` should also be validated with the simulator and `linux-host` tests.
 
