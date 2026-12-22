@@ -215,16 +215,3 @@ fail: {
     return -1;
 }
 }
-
-int linux_display_open(struct linux_display* io, struct Rm690a0* screen, const char* spi, const char* gpiochip,
-                       uint32_t speed, size_t chunk) {
-    if (!gpiochip || !gpiochip[0] || strlen(gpiochip) >= sizeof(((struct linux_gpio_pin*)0)->chip)) {
-        errno = EINVAL;
-        return -1;
-    }
-    struct linux_gpio_pin dc_pin = {.offset = LINUX_DISPLAY_DEFAULT_DC_OFFSET};
-    struct linux_gpio_pin reset_pin = {.offset = LINUX_DISPLAY_DEFAULT_RESET_OFFSET};
-    snprintf(dc_pin.chip, sizeof(dc_pin.chip), "%s", gpiochip);
-    snprintf(reset_pin.chip, sizeof(reset_pin.chip), "%s", gpiochip);
-    return linux_display_open_pins(io, screen, spi, &dc_pin, &reset_pin, speed, chunk);
-}

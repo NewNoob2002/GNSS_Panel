@@ -3,8 +3,9 @@
 
 #include "rm690a0.h"
 
-#define LINUX_DISPLAY_DEFAULT_DC_OFFSET 21U
-#define LINUX_DISPLAY_DEFAULT_RESET_OFFSET 20U
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 struct linux_gpio_pin {
     char chip[64];
@@ -24,9 +25,10 @@ int linux_display_open_pins(struct linux_display* io, struct Rm690a0* screen, co
                             const struct linux_gpio_pin* dc_pin, const struct linux_gpio_pin* reset_pin,
                             uint32_t speed, size_t chunk);
 
-/* Convenience wrapper using a single GPIO chip with default offsets DC=21 (GPIO0_C5), RESET=20 (GPIO0_C4). */
-int linux_display_open(struct linux_display* io, struct Rm690a0* screen, const char* spi, const char* gpiochip,
-                       uint32_t speed, size_t chunk);
 int linux_display_close(struct linux_display* io);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

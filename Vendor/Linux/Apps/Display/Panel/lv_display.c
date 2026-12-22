@@ -48,7 +48,7 @@ lv_display_register(struct panel_display* port, struct Rm690a0* screen) {
         return -1;
     }
     lv_display_set_color_format(port->display, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(port->display, port->buffers[0], port->buffers[1], sizeof(port->buffers[0]),
+    lv_display_set_buffers(port->display, port->draw_buf, NULL, sizeof(port->draw_buf),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_user_data(port->display, port);
     lv_display_set_flush_cb(port->display, flush);

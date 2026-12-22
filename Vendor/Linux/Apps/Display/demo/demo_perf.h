@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include "lvgl.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct demo_perf {
     lv_obj_t* label;
     uint64_t updates;
@@ -18,5 +22,9 @@ struct demo_perf {
 void demo_perf_start(struct demo_perf* perf, lv_display_t* display, uint64_t wall_ms);
 void demo_perf_update(struct demo_perf* perf, uint64_t wall_ms);
 void demo_perf_finish(const struct demo_perf* perf, uint64_t wall_ms);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

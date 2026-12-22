@@ -4,6 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(RK3506_DEBUG_MONITOR "Enable LVGL FPS/CPU and memory monitors" OFF)
+set(RK3506_PANEL_DRAW_DIVISOR 1 CACHE STRING "Draw buffer size as a fraction of the screen (1 = full screen)")
 option(RK3506_LVGL_DEMO "Build standalone LVGL benchmark with on-screen FPS/CPU monitor" OFF)
 
 # Locate shared components; options stay here so Survey never inherits C++17
@@ -23,16 +24,15 @@ target_compile_definitions(lvgl PUBLIC
     $<$<BOOL:${RK3506_DEBUG_MONITOR}>:__CORE_DEBUG>)
 if(RK3506_LVGL_DEMO)
     set(RK3506_LVGL_DEMO_REFRESH_MS 8 CACHE STRING "LVGL demo refresh period in ms")
-    set(RK3506_LVGL_DEMO_DRAW_DIVISOR 4 CACHE STRING "LVGL demo draw buffer fraction denominator")
     target_compile_definitions(lvgl PUBLIC
         RK3506_LVGL_DEMO=1
         RK3506_LVGL_DEMO_REFRESH_MS=${RK3506_LVGL_DEMO_REFRESH_MS}
-        RK3506_LVGL_DEMO_DRAW_DIVISOR=${RK3506_LVGL_DEMO_DRAW_DIVISOR}
         _POSIX_C_SOURCE=200809L)
     target_compile_options(lvgl_demos PRIVATE -Wall -Wextra -Werror)
 endif()
 add_subdirectory(Panel)
 add_subdirectory(Platform)
+add_subdirectory(Runtime)
 
 if(RK3506_LVGL_DEMO)
     add_subdirectory(demo)
@@ -46,14 +46,14 @@ else()
     target_link_libraries(lvgl_baseline PRIVATE lvgl::lvgl)
     add_test(NAME lvgl_baseline COMMAND lvgl_baseline)
 
-    add_executable(display_test Diagnostics/display_test.c)
-    target_link_libraries(display_test PRIVATE linux::display linux::display_io)
+    add_executable(display_test Diagnostics/display_test.cpp)
+    target_link_libraries(display_test PRIVATE linux::display_runtime)
     target_compile_options(display_test PRIVATE -Wall -Wextra -Werror)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(display_app main.cpp)
+        add_executable(display_app main.cpp KeyInput.cpp)
         add_executable(linux::app ALIAS display_app)
-        target_link_libraries(display_app PRIVATE linux::demo_backend linux::display linux::button linux::display_io host::log)
+        target_link_libraries(display_app PRIVATE linux::demo_backend linux::display_runtime linux::button host::log)
         target_compile_options(display_app PRIVATE -Wall -Wextra -Werror)
 
         add_executable(button_probe Diagnostics/button_probe.c)

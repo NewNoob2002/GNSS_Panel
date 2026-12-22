@@ -146,15 +146,20 @@ static void test_pin_parser(void) {
     assert(linux_display_parse_pin("foo", &pin) < 0 && errno == EINVAL);
 }
 
+static int open_display(struct linux_display* io, struct Rm690a0* screen, uint32_t speed, size_t chunk) {
+    const struct linux_gpio_pin dc_pin = {"gpio", 21}, reset_pin = {"gpio", 20};
+    return linux_display_open_pins(io, screen, "spi", &dc_pin, &reset_pin, speed, chunk);
+}
+
 int main(void) {
     test_pin_parser();
     struct linux_display io;
     struct Rm690a0 screen;
-    assert(linux_display_open(&io, &screen, "spi", "gpio", 0, 4096) < 0);
-    assert(linux_display_open(&io, &screen, "spi", "gpio", 1000000, 3) < 0);
+    assert(open_display(&io, &screen, 0, 4096) < 0);
+    assert(open_display(&io, &screen, 1000000, 3) < 0);
     assert(calls == 0);
     gpio_req_count = 0;
-    assert(linux_display_open(&io, &screen, "spi", "gpio", 1000000, 4096) == 0);
+    assert(open_display(&io, &screen, 1000000, 4096) == 0);
     int open_calls = calls;
     assert(!opened[1] && opened[2] && opened[3]);
     interrupted = 1;
@@ -170,7 +175,7 @@ int main(void) {
         calls = 0;
         gpio_req_count = 0;
         fail_at = i;
-        assert(linux_display_open(&io, &screen, "spi", "gpio", 1000000, 4096) < 0);
+        assert(open_display(&io, &screen, 1000000, 4096) < 0);
         assert(errno == EACCES);
         closed();
     }
@@ -178,12 +183,12 @@ int main(void) {
     lock_failure = 1;
     int before = releases;
     gpio_req_count = 0;
-    assert(linux_display_open(&io, &screen, "spi", "gpio", 1000000, 4096) < 0);
+    assert(open_display(&io, &screen, 1000000, 4096) < 0);
     assert(errno == EWOULDBLOCK && releases == before); /* Never disturb another owner. */
     closed();
     lock_failure = 0;
     gpio_req_count = 0;
-    assert(linux_display_open(&io, &screen, "spi", "gpio", 1000000, 4096) == 0);
+    assert(open_display(&io, &screen, 1000000, 4096) == 0);
     fail_at = calls + 1;
     assert(linux_display_close(&io) < 0 && errno == EACCES);
     closed();

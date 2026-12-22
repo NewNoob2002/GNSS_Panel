@@ -27,6 +27,8 @@
 
 ## LVGL benchmark 实屏性能（2026-09-24）
 
+> 本节是评估板飞线的历史记录，命令行为当时的格式。打样板的结论与当前参数见 [硬件记录 0.2 节](../board/rk3506j/HARDWARE.md)；`lvgl_demo` 现在的参数与 `display_test` 相同，跑完全部场景（约 70 s）后自动退出。
+
 使用 `cmake -S Vendor/Linux -B out/p3/demo-host -DRK3506_LVGL_DEMO=ON` 配置并以 `cmake --build out/p3/demo-host --target lvgl_demo` 构建主机版；板端需用下文的 Buildroot ARM32 工具链构建，再运行 `lvgl_demo /dev/spidev0.0 /dev/gpiochip1 32000000 4096`（P3 时 RST/DC 接 GPIO1；改接 GPIO0 后第二个参数换成板端核实的 GPIO0 chip）。demo 使用 8 ms LVGL 刷新周期、两块各占四分之一帧的绘制缓冲，并在屏幕右下角显示实际刷新 FPS 与进程 CPU 占用率。FPS 按 LVGL 完成有像素刷新回调的次数除以经过的单调时钟时间计算；不是屏幕扫描帧率。CPU 占用率基于进程 CPU 时间，显示值随测试场景变化。
 
 | SPI 请求频率 | 5 秒窗口实测刷新率 | 结果 |
@@ -48,9 +50,10 @@
 ## 代码与协议边界
 
 - `Vendor/Linux/Apps/Display/Panel/rm690a0.c`：初始化、坐标检查、0x2A/0x2B/0x2C、像素分段。参数越界在发送前拒绝；传输失败使屏状态失效，后续写入被拒绝，必须重新初始化。
-- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；DC/RESET 各自以独立 line handle 申请，默认 GPIO0 的 DC=21（GPIO0_C5）、RESET=20（GPIO0_C4）（P3 实测时为 GPIO1 的 22/20）；`--dc`/`--rst` 可覆盖，格式为 `GPIO0_C5`、`/dev/gpiochip0:21` 或 `0:21`，两脚可位于不同 GPIO chip。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
-- `Vendor/Linux/Apps/Display/Panel/lv_display.c`：保留原软件旋转、rounder 及两块 9261 像素缓冲。像素已由 LVGL 按线上顺序生成，协议层不再交换字节。不分配全屏影子缓冲。
-- `Vendor/Linux/Apps/Display/Diagnostics/display_test.c`：显示测试图、单调时钟、SIGINT/SIGTERM 退出；不接业务、按键或整机电源。
+- `Vendor/Linux/Apps/Display/Platform/linux_display.c`：SPI mode 3、8 bit、MSB first、硬件 CS；DC/RESET 各自以独立 line handle 申请（P3 实测时为 GPIO1 的 22/20）；`--dc`/`--rst` 可覆盖，格式为 `GPIO0_C5`、`/dev/gpiochip0:21` 或 `0:21`，两脚可位于不同 GPIO chip。实际取值由 `Runtime/Options.cpp` 的板型预设决定。使用目标内核已启用的 GPIO CDEV v1，无新增 libgpiod 依赖。
+- `Vendor/Linux/Apps/Display/Panel/lv_display.c`：保留原软件旋转、rounder；绘制缓冲与发送缓冲各一块，默认整屏，旋转时交换字节。
+- `Vendor/Linux/Apps/Display/Runtime/`：`display_app`、`display_test`、`lvgl_demo` 共用的命令行与板型预设（`Options`）、显示会话（`DisplaySession`）、退出信号与输入等待（`EventWaiter`）。
+- `Vendor/Linux/Apps/Display/Diagnostics/display_test.cpp`：显示测试图；不接业务、按键或整机电源。
 - `Vendor/Linux/Apps/Display/tests/`：协议屏模型、逐处故障注入、Linux 系统调用替身。测试使用全屏数组作断言依据，生产驱动没有该数组。
 
 初始化数据依据 HC32 `Vendor/HC32/Libraries/Adafruit-ST7735-Library/Adafruit_ST7789.cpp` 的 `generic_RM690A0`，源提交及调用链见 [迁移摘要](HC32_MIGRATION.md)。新实现未复制 Arduino/HC32 传输代码；原工程未修改。
@@ -99,12 +102,12 @@ qemu-arm-static -L "$br_target" out/p3/arm/Apps/Display/tests/linux_display_test
 
 ## 待上板验收
 
-先按 [硬件定型记录](../board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochipN` 的编号推断；当前 RST/DC 位于 GPIO0。SPI 速率由模块规格或有效硬件依据确认，程序不默认采用旧库的 32 MHz。
+先按 [硬件定型记录](../board/rk3506j/HARDWARE.md) 确认具体测试板、恢复路径、运行 DTB、电平/共地、供电、GPIO consumer 和 pinmux；确认 SPI0 总线独占。设备节点与 GPIO bank 不能仅凭 `/dev/gpiochipN` 的编号推断；当前 RST/DC 位于 GPIO0。板型预设的速率均已在对应硬件上目视验证；新硬件先用低速率确认。
 
-仅在上述条件确认且得到目标板操作授权后运行以下入口；参数为板端核实值：
+仅在上述条件确认且得到目标板操作授权后运行以下入口；未列出的参数取自板型预设，`--help` 可查看：
 
 ```text
-display_test SPI_DEVICE GPIO0_CHIP VERIFIED_SPEED_HZ [EVEN_CHUNK_BYTES]
+display_test [--board sample|atk] [--spi DEV] [--dc PIN] [--rst PIN] [--speed HZ] [--chunk BYTES]
 ```
 
 此命令会操作 DC/RESET、执行两次硬复位、清屏并持续显示测试图。不会控制电源、背光或复位 Linux。Ctrl-C/TERM 正常结束并释放资源，保留当前画面，不发送额外关屏命令。
