@@ -21,19 +21,82 @@ int32_t ease(uint32_t elapsed, uint32_t duration) {
 }
 } // namespace
 
+bool decode_logo(const lv_image_dsc_t& image, uint8_t* output) {
+    const uint8_t* input = image.data;
+    const uint8_t* const input_end = input + image.data_size;
+    size_t left = static_cast<size_t>(image.header.w) * image.header.h;
+    while (input < input_end) {
+        const uint8_t token = *input++;
+        const bool partial = token & 0x80;
+        const size_t run = (partial ? (token >> 5) & 3U : token & 63U) + 1;
+        if (run > left)
+            return false;
+        lv_memset(output, partial ? (token & 31) * 8 : token & 0x40 ? 255 : 0, run);
+        output += run;
+        left -= run;
+    }
+    return left == 0;
+}
+
+void LogoReveal::decode_parts() {
+    const auto compressed = [&](unsigned i) {
+        const auto* image = static_cast<const lv_image_dsc_t*>(logo_->parts[i].image);
+        return image->header.cf == LV_COLOR_FORMAT_RAW_ALPHA ? image : nullptr;
+    };
+    size_t pixels = 0;
+    for (unsigned i = 0; i < logo_->part_count; ++i)
+        if (const auto* image = compressed(i))
+            pixels += LV_ALIGN_UP(static_cast<size_t>(image->header.w) * image->header.h, LV_DRAW_BUF_ALIGN);
+    if (!pixels)
+        return;
+    const size_t table = sizeof(lv_image_dsc_t) * logo_->part_count;
+    decoded_ = static_cast<lv_image_dsc_t*>(lv_malloc(table + pixels));
+    if (!decoded_) {
+        APP_LOG_E("LogoReveal", "no memory for %u logo bytes; logo skipped", static_cast<unsigned>(table + pixels));
+        return;
+    }
+    lv_memzero(decoded_, table);
+    auto* output = reinterpret_cast<uint8_t*>(decoded_) + table;
+    for (unsigned i = 0; i < logo_->part_count; ++i) {
+        const auto* image = compressed(i);
+        if (!image)
+            continue;
+        if (!decode_logo(*image, output)) {
+            APP_LOG_E("LogoReveal", "logo part %u is corrupt; skipped", i);
+            continue;
+        }
+        auto& target = decoded_[i];
+        target.header = image->header;
+        target.header.cf = LV_COLOR_FORMAT_A8;
+        target.data = output;
+        target.data_size = static_cast<uint32_t>(image->header.w) * image->header.h;
+        output += LV_ALIGN_UP(target.data_size, LV_DRAW_BUF_ALIGN);
+    }
+}
+
+void LogoReveal::release_parts() {
+    lv_free(decoded_);
+    decoded_ = nullptr;
+}
+
 LogoReveal::~LogoReveal() { destroy(); }
 
 void LogoReveal::create(lv_obj_t* parent, const logo_parts_t& logo) {
     destroy();
     logo_ = &logo;
     timeline_ = logo.effect;
+    decode_parts();
     container_ = page::style::box(parent, 0, 0, 294, 126);
     lv_obj_set_style_bg_color(container_, lv_color_hex(logo.layout.background), 0);
     lv_obj_set_style_bg_opa(container_, LV_OPA_TRANSP, 0);
     for (unsigned i = 0; i < logo.part_count; ++i) {
         const auto& part = logo.parts[i];
         auto* image = lv_image_create(container_);
-        lv_image_set_src(image, part.image);
+        const auto* source = static_cast<const lv_image_dsc_t*>(part.image);
+        if (source->header.cf != LV_COLOR_FORMAT_RAW_ALPHA)
+            lv_image_set_src(image, source);
+        else if (decoded_ && decoded_[i].data)
+            lv_image_set_src(image, &decoded_[i]);
         lv_obj_set_pos(image, logo.layout.x + part.x, logo.layout.y + part.y);
         if (logo.recolor) {
             lv_obj_set_style_image_recolor(image, lv_color_hex(logo.layout.foreground), 0);
@@ -46,6 +109,7 @@ void LogoReveal::create(lv_obj_t* parent, const logo_parts_t& logo) {
     lv_obj_add_event_cb(container_, [](lv_event_t* event) {
         auto* self = static_cast<LogoReveal*>(lv_event_get_user_data(event));
         self->stop();
+        self->release_parts(); // 子图像随容器删除，不会再绘制。
         self->container_ = nullptr;
         self->logo_ = nullptr;
     }, LV_EVENT_DELETE, this);
@@ -80,6 +144,7 @@ void LogoReveal::destroy() {
         lv_obj_delete(container_);
         container_ = nullptr;
     }
+    release_parts();
     logo_ = nullptr;
 }
 

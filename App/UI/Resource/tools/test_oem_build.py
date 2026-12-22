@@ -13,6 +13,8 @@ import zlib
 from pathlib import Path
 
 import convert_images_v9 as codec
+import convert_logo_a8 as converter
+import logo_rle
 import oem_build
 
 ROOT = oem_build.RESOURCE / 'oem'
@@ -40,16 +42,43 @@ class OemTests(unittest.TestCase):
             with self.subTest(oem=config.parent.name):
                 self.regenerate(config.parent.name)
 
-    def test_migrated_rgb565_bytes(self):
-        source, = codec.parse_v9_text((ROOT / 'rgk/logo.c').read_text())
-        image, = codec.parse_v9_text((ROOT / 'rgk/generated/oem_logo.c').read_text())
-        self.assertEqual((source.cf, source.data), ('RGB565', image.data))
-        self.assertIn('false, false,', (ROOT / 'rgk/generated/oem_logo.c').read_text())
+    def test_rgb565_bytes_without_monochrome(self):
+        # 真彩色客户仍走原路径：单零件、不压缩、不着色、无高光。
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            text = (ROOT / 'rgk/oem.toml').read_text()
+            text = ''.join(line for line in text.splitlines(True) if not line.startswith(('monochrome', 'groups')))
+            (target / 'oem.toml').write_text(text)
+            (target / 'logo.c').write_bytes((ROOT / 'rgk/logo.c').read_bytes())
+            rendered = oem_build.build(target)['oem_logo.c'].decode()
+            source, = codec.parse_v9_text((ROOT / 'rgk/logo.c').read_text())
+            image, = codec.parse_v9_text(rendered)
+            self.assertEqual((source.cf, source.data), ('RGB565', image.data))
+            self.assertIn('false, false,', rendered)
+
+    def test_logo_rle(self):
+        # 全部 alpha 值、各行程上限与跨界；编码后级数不变，且不大于逐字节上界。
+        ramp = bytes(range(256))
+        runs = b''.join(bytes([a]) * n for a in (0, 255, 128) for n in (1, 3, 4, 5, 63, 64, 65, 200))
+        for data in (ramp, runs, bytes(5000), b'\xff' * 129):
+            encoded = logo_rle.encode(data)
+            decoded = logo_rle.decode(encoded)
+            self.assertEqual([logo_rle.level(a) for a in data], [logo_rle.level(a) for a in decoded])
+            self.assertLessEqual(len(encoded), len(data))
+        self.assertEqual(len(logo_rle.encode(bytes(128))), 2)
+
+    def test_logo_rle_matches_lvgl_blend(self):
+        # 级数来自 LVGL 的混色舍入：任意 alpha 与其还原值混色结果必须一致。
+        for alpha in range(256):
+            restored, = logo_rle.decode(logo_rle.encode(bytes([alpha])))
+            for fg, bg in ((0xffff, 0x0000), (0xffff, 0x8e73), (0xf9e7, 0xffff), (0x1234, 0xabcd)):
+                self.assertEqual(converter.blend565(fg, bg, alpha), converter.blend565(fg, bg, restored), alpha)
 
     def test_text_generated_glyphs(self):
-        parts = codec.parse_v9_text((ROOT / 'demo/generated/oem_logo.c').read_text())
-        self.assertEqual(len(parts), 7)
-        self.assertTrue(all(p.cf == 'A8' and any(p.data) for p in parts))
+        text = (ROOT / 'demo/generated/oem_logo.c').read_text()
+        parts = logo_rle.parse(text)
+        self.assertEqual((len(parts), text.count('.cf = LV_COLOR_FORMAT_RAW_ALPHA')), (7, 7))
+        self.assertTrue(all(any(p) for p in parts))
 
     def test_font_coverage_and_english_fallback(self):
         for size in (12, 18):
