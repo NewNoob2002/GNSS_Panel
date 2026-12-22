@@ -24,6 +24,7 @@ void WorkSettingsModel::sync_initial(const hal::WorkState& work) {
         state_.protocol = work.protocol;
     if (work.channel < hal::kRadioChannelCount)
         state_.channel = work.channel;
+    rebase();
     feedback_ = {};
     if (work.pending)
         feedback_.begin();
@@ -79,6 +80,8 @@ bool WorkSettingsModel::apply() {
     feedback_.begin();
     state_.feedback = feedback_.text;
     const bool accepted = dp::Work::notify(*this, {state_.target, state_.protocol, state_.channel}) == RES_OK;
+    if (accepted)
+        rebase();
     feedback_.finish(accepted, state_.work.pending);
     state_.feedback = feedback_.text;
     changed();

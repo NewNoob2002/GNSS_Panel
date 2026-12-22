@@ -121,7 +121,7 @@ const char* const texts[] = {
     "Request received",
     "Request rejected - retry",
     "No reply - check host",
-    "Select options, then Apply",
+    "Changes not applied",
     "Power: start recording",
     "Power: stop recording",
     "Recording",

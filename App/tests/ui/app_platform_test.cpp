@@ -462,14 +462,23 @@ int main() {
         assert(app.show_page("Pages/WorkSettings"));
         advance(500);
         assert(focus_text(i18n::text(i18n::TextId::RadioBase)));
+        const auto unapplied = [] {
+            return find_text(lv_screen_active(), i18n::text(i18n::TextId::WorkUnapplied)) != nullptr;
+        };
+        assert(!unapplied());
+        for (unsigned i = 0; i < 3; ++i) { // 循环一圈回到原预设，提示随之消失。
+            app.on_input(App::InputAction::Confirm);
+            assert(unapplied() == (i < 2));
+        }
         app.on_input(App::InputAction::Confirm); // Base -> Network base
+        assert(unapplied());
         assert(device_requests == 0 && find_text(lv_screen_active(), i18n::text(i18n::TextId::NetworkBase)));
         assert(lv_group_get_obj_count(lv_group_get_default()) == 3); // Preset, Apply, Back.
         choose(i18n::TextId::Apply);
         app.on_input(App::InputAction::Confirm);
         assert(on_page("Pages/WorkSettings") && device_requests == 1);
         assert(work_requests.back().target == hal::WorkTarget::Ntrip);
-        assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)));
+        assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestWaiting)) && !unapplied());
         auto* work_dot = activity(lv_screen_active());
         assert(work_dot);
         const auto initial_opacity = lv_obj_get_style_bg_opa(work_dot, LV_PART_MAIN);
@@ -500,10 +509,25 @@ int main() {
         assert(set_device(device));
         assert(app.show_page("Pages/WorkSettings"));
         advance(500);
+        app.on_input(App::InputAction::NextFocus); // 协议
+        app.on_input(App::InputAction::NextFocus); // 信道
+        app.on_input(App::InputAction::Confirm);
+        assert(unapplied());
         choose(i18n::TextId::Apply);
         reject_device = true;
         app.on_input(App::InputAction::Confirm);
         assert(device_requests == 1 && find_text(lv_screen_active(), i18n::text(i18n::TextId::RequestRejected)));
+        // 拒绝后基准不变：协议循环一圈清掉反馈后，信道的修改仍提示未应用；改回原信道才消失。
+        app.on_input(App::InputAction::PreviousFocus);
+        app.on_input(App::InputAction::PreviousFocus);
+        for (unsigned i = 0; i < hal::kRadioProtocolCount; ++i)
+            app.on_input(App::InputAction::Confirm);
+        assert(unapplied());
+        app.on_input(App::InputAction::NextFocus);
+        for (unsigned i = 1; i < hal::kRadioChannelCount; ++i)
+            app.on_input(App::InputAction::Confirm);
+        assert(!unapplied());
+        choose(i18n::TextId::Apply);
         reject_device = false;
         app.on_input(App::InputAction::Confirm);
         assert(device_requests == 2 && work_requests.back().protocol == 3 && work_requests.back().channel == 5);

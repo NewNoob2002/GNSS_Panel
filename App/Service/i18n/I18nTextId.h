@@ -123,7 +123,7 @@ enum class TextId : size_t {
     RequestReceived,
     RequestRejected,
     RequestTimeout,
-    WorkApplyHint,
+    WorkUnapplied,
     RecordStartHint,
     RecordStopHint,
     Recording,
