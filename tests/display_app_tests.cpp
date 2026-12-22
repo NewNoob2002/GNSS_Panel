@@ -438,10 +438,21 @@ main() {
         run(800);
         assert(on_page(name));
         if (std::strcmp(name, "Pages/SystemInfos") == 0) {
-            assert(lv_obj_get_parent(App_Get()->focused()) == lv_screen_active());
-            assert(lv_group_get_obj_count(lv_group_get_default()) == 7);
+            auto* first = App_Get()->focused();
+            auto* root = lv_obj_get_parent(first);
+            assert(lv_obj_get_parent(root) == lv_screen_active());
+            auto* group = lv_group_get_default();
+            assert(lv_group_get_obj_count(group) == 6 && first == lv_group_get_obj_by_index(group, 0));
+            assert(find_text(root, i18n::text(i18n::TextId::SystemWorkTitle)));
+            assert(find_text(root, "1 / 6"));
+            assert(!find_text(root, "DEMO"));
             App_Get()->on_input(App::InputAction::NextFocus);
-            assert(find_text(App_Get()->focused(), i18n::text(i18n::TextId::SystemWorkTitle)));
+            assert(App_Get()->focused() == lv_group_get_obj_by_index(group, 1));
+            assert(find_text(root, i18n::text(i18n::TextId::SystemGpsTitle)));
+            assert(find_text(root, "2 / 6"));
+            App_Get()->on_input(App::InputAction::PreviousFocus);
+            assert(App_Get()->focused() == first);
+            assert(find_text(root, i18n::text(i18n::TextId::SystemWorkTitle)));
             App_Get()->on_input(App::InputAction::Confirm);
         } else {
             assert(App_Get()->back());
