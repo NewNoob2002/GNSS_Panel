@@ -6,6 +6,11 @@ class HoldTimer {
   public:
     explicit constexpr HoldTimer(uint32_t hold_ms) : hold_ms_(hold_ms) {}
 
+    uint32_t
+    elapsed(uint32_t now) const {
+        return held_ ? now - started_ms_ : 0;
+    }
+
     /** 每次采样调用；本次按住首次达到时长时返回 true。 */
     bool
     update(bool pressed, uint32_t now) {

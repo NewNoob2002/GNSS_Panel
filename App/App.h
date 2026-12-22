@@ -38,8 +38,9 @@ class App {
     /** Process sampled key states and page Power holds (Startup, power confirmation) with monotonic milliseconds on
      * the UI thread.
      * Earlier timestamps than a previous poll are treated as that poll's time.
+     * Platforms with forced shutdown supply its timer's elapsed time separately.
      */
-    void poll_keys(std::uint64_t now_ms);
+    void poll_keys(std::uint64_t now_ms, std::uint32_t forced_shutdown_elapsed_ms = 0);
     /** Cancel held controls and partial gestures on device/window focus loss; never confirm on cancellation. */
     void cancel_input();
     /** Direct host actions: no production debounce or double-click timing. */

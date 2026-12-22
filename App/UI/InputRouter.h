@@ -1,6 +1,7 @@
 #pragma once
 #include "App.h"
 #include "Def/DP_Button.h"
+#include "ShutdownHint.h"
 
 namespace page {
 /** @brief UI 线程的两键路由与 LVGL 控件分发；不持有同步回调参数。 */
@@ -10,8 +11,11 @@ class InputRouter {
         : manager_(manager), group_(group), account_(account) {}
     void on_key(App::Key key, bool pressed);
     void on_key_at(App::Key key, bool pressed, uint64_t event_ms);
-    void poll_keys(uint64_t now_ms);
+    void poll_keys(uint64_t now_ms, uint32_t forced_shutdown_elapsed_ms = 0);
     void receive(const dp::ButtonState& state) { sample_ = state; }
+    void configure_shutdown_hint(uint16_t hold_ms) { shutdown_hint_.create(hold_ms); }
+    void apply_language() { shutdown_hint_.apply_language(); }
+    void set_shutdown_state(bool shutting_down, bool entering_standby);
     void cancel_input();
     void cancel_keys();
     /** @brief 平台直接输入保持同步语义，不得从 DataNode 回调中调用。 */
@@ -27,6 +31,9 @@ class InputRouter {
     lv_group_t* group_;
     DataNode& account_;
     dp::ButtonState sample_{};
+    ShutdownHint shutdown_hint_;
+    bool function_pressed_ = false, shutdown_hold_cancelled_ = false, shutting_down_ = false;
+    void cancel_shutdown_hint();
     bool power_hold_ = false;
     const char* key_page_ = nullptr;
     App::InputAction pending_action_ = App::InputAction::None;

@@ -14,6 +14,13 @@ target_include_directories(hc32_${HC32_PREFIX}power_policy PUBLIC
 target_link_libraries(hc32_${HC32_PREFIX}power_policy PUBLIC
     ${HC32_PORT} hc32::${HC32_PREFIX}state hc32::${HC32_PREFIX}gpio_headers)
 
+if(PORTABLE_KEYS)
+    add_library(hc32_${HC32_PREFIX}keys OBJECT HAL_Key.cpp)
+    add_library(hc32::${HC32_PREFIX}keys ALIAS hc32_${HC32_PREFIX}keys)
+    target_link_libraries(hc32_${HC32_PREFIX}keys PRIVATE
+        ${HC32_PORT} hc32::${HC32_PREFIX}state hc32::${HC32_PREFIX}gpio_headers)
+endif()
+
 if(NOT HC32_PORTABLE)
     file(GLOB HAL_SOURCES CONFIGURE_DEPENDS *.c *.cpp)
     list(FILTER HAL_SOURCES EXCLUDE REGEX "HAL_Power[.]cpp$")

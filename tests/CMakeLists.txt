@@ -53,10 +53,10 @@ target_link_libraries(test_gpio_fakes INTERFACE proj::options)
 # 实例化各产品测试目标
 set(HC32_BUILD_LOG_TESTS TRUE)
 hc32_add_portable("x1pro_" "X1Pro" test_fakes DRIVERS DISPLAY)
-hc32_add_portable("x1pro_disp_" "X1Pro" test_display_fakes DISPLAY)
+hc32_add_portable("x1pro_disp_" "X1Pro" test_display_fakes DISPLAY KEYS)
 hc32_add_portable("x1pro_spi_" "X1Pro" test_spi_fakes SPI)
 hc32_add_portable("xbase_" "XBase" test_fakes DRIVERS DISPLAY)
-hc32_add_portable("xbase_disp_" "XBase" test_display_fakes DISPLAY)
+hc32_add_portable("xbase_disp_" "XBase" test_display_fakes DISPLAY KEYS)
 hc32_add_portable("xbase_spi_" "XBase" test_spi_fakes SPI)
 hc32_add_portable("x1_" "X1" test_fakes DRIVERS)
 hc32_add_portable("x1_gpio_" "X1" test_gpio_fakes GPIO)
@@ -166,6 +166,7 @@ foreach(product X1Pro XBase)
         hc32::${name}_disp_app_platform
         hc32::${name}_disp_lvgl_port
         hc32::${name}_disp_power_policy
+        hc32::${name}_disp_keys
         hc32::${name}_disp_state
         app::ui
         app::hal_test_checks

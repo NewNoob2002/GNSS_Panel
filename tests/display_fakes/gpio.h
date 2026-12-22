@@ -21,7 +21,7 @@ enum { GPIO_LOW = 0, GPIO_HIGH = 1 };
 #define RESET       0
 #define RMU_FLAG_SW 1
 
-enum { PA0, PA6, PB3 = 19, PB5, PC13, PH2 };
+enum { PA0, PA6, PA15 = 15, PB3 = 19, PB5, PC13, PH2 };
 
 /** 读取虚拟板级引脚的电平。 */
 int gpio_read(gpio_pin_t pin);

@@ -9,6 +9,7 @@
 #include "PowerDevice.h"
 #include "StatusDevice.h"
 #include "HAL_Manager.h"
+#include "KeyTiming.h"
 #include "mcu_config.h"
 #if defined(HC32_LOG_ENABLED)
 #include "AppLogSink.h"
@@ -51,7 +52,8 @@ StatusDevice::capabilities() {
             .reboot_available = false, // HC32 产品不提供重启
             .wifi_available = PRODUCT_SHUTDOWN_WIFI_BUTTON != 0,
             .star_map = PRODUCT_PAGE_STAR_MAP != 0,
-            .record_settings = PRODUCT_RECORD_SETTINGS != 0};
+            .record_settings = PRODUCT_RECORD_SETTINGS != 0,
+            .forced_shutdown_hold_ms = HAL::kForcedShutdownHoldMs};
 }
 
 #if !defined(LVGL_SIMULATOR)
@@ -93,7 +95,7 @@ App_Update() {
     // 两键电平按 RK3506 语义处理（Function 单击下一项/双击返回，Power 单击选择/长按开机）。
     app->on_key(App::Key::Power, HAL::Key_PowerPressed());
     app->on_key(App::Key::Function, HAL::Key_FunctionPressed());
-    app->poll_keys(now);
+    app->poll_keys(now, HAL::Key_FunctionHeldMs(now));
 #endif
     app->update();
     objects.device.update(now);

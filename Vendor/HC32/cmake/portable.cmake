@@ -5,7 +5,7 @@ get_filename_component(HC32_PORTABLE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUT
 #[[Create one isolated set of portable HC32 targets for a product and hardware port.
    The prefix is empty for firmware/simulator and distinct for each host fixture.]]
 function(hc32_add_portable prefix product port)
-    cmake_parse_arguments(PORTABLE "DRIVERS;DISPLAY;SPI;GPIO;CLOCK;HEAP;FAULT;FIRMWARE" "" "" ${ARGN})
+    cmake_parse_arguments(PORTABLE "DRIVERS;DISPLAY;SPI;GPIO;KEYS;CLOCK;HEAP;FAULT;FIRMWARE" "" "" ${ARGN})
     set(HC32_PREFIX "${prefix}")
     set(HC32_PRODUCT "${product}")
     set(HC32_PORT "${port}")
