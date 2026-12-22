@@ -40,7 +40,7 @@ build/linux-survey/Apps/Survey/survey_app
 - [R0 采集记录](docs/R0_CAPTURE.md)：用静态 strace 采集旧 X1 Surveyor 的端口对应、NM 帧格式、手机/面板消息与电台 AT 序列。
 - [Docker 编译环境](docs/BUILD_ENVIRONMENT.md)：镜像构建、启动、SDK 编译入口与验证边界。
 - `Vendor/Linux/Apps/Display/`：已有 LVGL 基线、RM690A0/Linux IO、显示测试入口及 [P4 主界面来源记录](../../App/SOURCE.md)；原业务应用正在迁移。
-- `Vendor/Linux/Apps/Display/tests/`：协议、显示模型、Linux IO/evdev、九页导航与占位状态的主机测试。
+- `Vendor/Linux/Apps/Display/tests/`：协议、显示模型、Linux IO/evdev 与演示设备的主机测试；九页导航等共享界面测试在 `App/tests/ui/`，由此处注册运行。
 - `refer/01_lvgl_button/`：用户提供的已实屏运行参考程序源码；就地构建产物不入版本库。
 - `External/lvgl/`：固定原 MCU 的 LVGL 8.3.11。
 - `sdk/`：厂商 SDK 工作区，已由现有 `.gitignore` 排除；SDK 改动以补丁保存在主项目。

@@ -5,7 +5,7 @@
 This repository follows the X-TRACK workspace layout (`App/`, `Frameworks/`, `External/`, `Vendor/`) and builds HC32F460xE firmware (`X1`, `X1Pro`, `XBase`), the unified SDL simulator, and the Linux (RK3506) port from a single source tree.
 
 - `CMakeLists.txt` is the top-level platform selector: it dispatches `add_subdirectory(Vendor/${PLATFORM})` based on the `PLATFORM` cache variable (`HC32`, `Simulator` or `Linux`, defaulting to `HC32`).
-- `App/` is the shared application (`app_core`, `app_i18n`, `app_log`, `app_page_manager`, `app_dialplate`, `app_ui`) used by HC32 display firmware, Simulator and Linux. `App/tests/` contains headless core tests that do not depend on LVGL.
+- `App/` is the shared application (`app_core`, `app_i18n`, `app_log`, `app_page_manager`, `app_dialplate`, `app_ui`) used by HC32 display firmware, Simulator and Linux. `App/tests/` contains headless core tests that do not depend on LVGL. `App/tests/ui/` holds the page and widget tests; they need a device backend, so `Vendor/Linux/Apps/Display/tests` registers them with the demo backend.
   - `Service/{DataProc,HAL,i18n}/` 分别存放十二个领域/编排节点、平台细设备契约与 `hal::manager()` 正式入口、多语言文本；`UI/` 存放各页面、StatusBar、BatteryWarning、Resource、公共样式与 AppFactory/PageList.inc，`UI/_Template/` 是参与 Linux 主机编译但不注册的 MVP 模板。
   - `Utils/{FixedFormat,ButtonGesture,Log,lv_anim_label,lv_ext}/` 存放通用工具。AppFactory 按显式清单顺序安装页面，StarMap 按能力过滤，页面路由仍使用 `Pages/<页面>`。
 - `Frameworks/` 包含跨平台框架（`DataBroker`、`DeviceManager`、`PageManager`、`ResourceManager`），各组件在自身目录定义 CMake 目标及 `fw::` 别名；`App/CMakeLists.txt` 通过 `add_subdirectory` 汇总，ResourceManager 为 INTERFACE，页面管理保留 `app_page_manager` 目标名。
@@ -21,7 +21,7 @@ This repository follows the X-TRACK workspace layout (`App/`, `Frameworks/`, `Ex
 - `Vendor/Simulator/` is the unified PC SDL2 simulator (`SIM_BACKEND=Board|Demo`, defaulting to `Board` with `SIM_PRODUCT=X1Pro|XBase`), using `Vendor/Simulator/lv_conf.h`.
 - `Vendor/Panel/` holds the RM690A0 module data (size, reset timing, init commands) shared by the HC32 and Linux panel drivers; it contains no bus access.
 - `Vendor/Linux/` holds the display app `Apps/Display/` (RK3506 port, demo backend `Backends/Demo` and Linux host test suite, using `Apps/Display/config/lv_conf.h`) and the independent logic app `Apps/Survey/`. `LINUX_APP_DISPLAY` / `LINUX_APP_SURVEY` select what is built; Survey links no UI code and `tests/check_layers.py` enforces it.
-- `tests/` contains the HC32 host regression tests (protocol, transport, power, per-product tables, display app integration, state ownership, and layer decoupling check via `check_layers.py`). Linux 页面回归另含 `app_startup_power_test`（待机功率）、`app_panel_return_test`（返回首帧与收回时序）；`app_transition_bench` 为手动渲染基准，不注册 CTest。
+- `tests/` contains the HC32 host regression tests (protocol, transport, power, per-product tables, display app integration, state ownership, and layer decoupling check via `check_layers.py`). `App/tests/ui/` 的页面回归另含 `app_startup_power_test`（待机功率）、`app_panel_return_test`（返回首帧与收回时序）；`app_transition_bench` 为手动渲染基准，不注册 CTest。
 
 Runtime state on HC32 lives in `systemInfo`, which is `const` everywhere; each domain has one writer (board: HAL I2C scan, power: HAL power policy, host: panel protocol, request: `State::Request_*()`, diag: comm layer). Write through the `State::` entry points in `Vendor/HC32/Platform/State/SystemState.h` and keep `tests/check_state_ownership.py` in sync (see `docs/product_structure.md`).
 

@@ -144,10 +144,8 @@ target_link_libraries(lvgl PUBLIC proj::options)
 
 add_subdirectory(${ROOT}/App shared-app)
 
-include(${ROOT}/Vendor/Linux/Apps/Display/tests/portable.cmake)
-linux_add_page_manager_test(page_manager_tests)
-
-include(${ROOT}/App/tests/targets.cmake)
+include(${ROOT}/App/tests/ui/targets.cmake)
+app_add_page_manager_test(page_manager_tests)
 app_add_core_test(app_core_test)
 
 # HC32 日志桥接与发布版禁用回归
