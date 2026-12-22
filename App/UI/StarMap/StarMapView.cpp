@@ -6,7 +6,7 @@ using namespace page;
 
 namespace {
 constexpr lv_color_t kBackground = style::kBackground;
-constexpr lv_color_t kDivider = style::kBorder;
+constexpr lv_color_t kDivider = style::kTrack;
 constexpr lv_color_t kLabel = style::kMuted;
 constexpr lv_color_t kValue = style::kText;
 constexpr lv_color_t kActivity = style::kSuccess;

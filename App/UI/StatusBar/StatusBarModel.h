@@ -17,7 +17,7 @@ struct StatusBarState {
     unsigned satellites = 0;
     bool satellites_valid = false;
     const char* position = "DEMO";
-    lv_color_t position_color = style::kDanger;
+    lv_color_t position_color = style::kDangerText;
     unsigned hour = 0;
     unsigned minute = 0;
     unsigned second = 0;

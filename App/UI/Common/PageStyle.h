@@ -33,7 +33,9 @@ inline int32_t panel_transition_path(const lv_anim_t* a) {
 inline constexpr lv_color_t kBackground = LV_COLOR_MAKE(0x10, 0x12, 0x14);
 inline constexpr lv_color_t kPanel = LV_COLOR_MAKE(0x20, 0x24, 0x28);
 inline constexpr lv_color_t kCard = LV_COLOR_MAKE(0x18, 0x1C, 0x20);
-inline constexpr lv_color_t kBorder = LV_COLOR_MAKE(0x41, 0x4A, 0x52);
+inline constexpr lv_color_t kBorder = LV_COLOR_MAKE(0x5D, 0x69, 0x74);
+/** @brief 分隔线、未点亮进度段/质量条与空槽底色，保持低亮度不与已点亮状态混淆。 */
+inline constexpr lv_color_t kTrack = LV_COLOR_MAKE(0x41, 0x4A, 0x52);
 inline constexpr lv_color_t kText = LV_COLOR_MAKE(0xF2, 0xF4, 0xF5);
 inline constexpr lv_color_t kMuted = LV_COLOR_MAKE(0xA4, 0xAD, 0xB5);
 inline constexpr lv_color_t kAccent = LV_COLOR_MAKE(0xFF, 0x93, 0x1E);
@@ -43,6 +45,8 @@ inline constexpr lv_color_t kPressed = LV_COLOR_MAKE(0x3A, 0x42, 0x4A);
 inline constexpr lv_color_t kSuccess = LV_COLOR_MAKE(0x28, 0xC7, 0x6F);
 inline constexpr lv_color_t kInfo = LV_COLOR_MAKE(0x34, 0x98, 0xDB);
 inline constexpr lv_color_t kDanger = LV_COLOR_MAKE(0xD0, 0x3C, 0x3B);
+/** @brief 小字号危险/错误文字、配对图标、定位无解与 10–19% 低电共用浅红（对卡片底 ≥ 4.5:1）。 */
+inline constexpr lv_color_t kDangerText = LV_COLOR_MAKE(0xEA, 0x54, 0x55);
 
 inline lv_obj_t* box(lv_obj_t* parent, int x, int y, int width, int height, bool clickable = false) {
     auto* obj = lv_obj_create(parent);
