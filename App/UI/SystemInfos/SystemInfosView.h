@@ -2,68 +2,42 @@
 
 #include <array>
 #include "SystemInfosModel.h"
-#include "UI/Resource/ResourcePool.h"
-#include "I18n.h"
 #include "lvgl.h"
 
 namespace page {
 class SystemInfosView {
   public:
-    SystemInfosView() = default;
-    ~SystemInfosView() = default;
-
     void create(lv_obj_t* root);
-
-    /** 页面出现后注册焦点；必须在前一页面清空焦点组之后调用。 */
+    /** 每次进入选中工作页，并注册六段位置条为正反向焦点。 */
     void group_init();
-
-    void destroy();
-
     bool bind(lv_subject_t* subject);
-    void unbind();
-
-    /** Localized card titles and field names. */
-    void apply_language() const;
-    /** Card values from domain states. */
-    void update(const SystemInfosState& state) const;
-
-    /** Inventory controls in visible top-to-bottom order, after create(). */
-    std::array<lv_obj_t*, 6> controls() const;
-
-    typedef struct {
-        lv_obj_t* cont;
-        lv_obj_t* icon;
-        lv_obj_t* label_name;
-        lv_obj_t* label_info;
-        lv_obj_t* label_data;
-    } item_t;
-
-    struct {
-        item_t work;
-        item_t gps;
-        item_t wifi;
-        item_t battery;
-        item_t storage;
-        item_t system;
-    } ui;
-
-    static void set_scroll_to_y(lv_obj_t* obj, int32_t y, lv_anim_enable_t en);
-    static void on_focus(lv_group_t* e);
+    void leave();
+    void apply_language();
+    void update(const SystemInfosState& state);
 
   private:
-    struct {
-        lv_style_t icon;
-        lv_style_t focus;
-        lv_style_t info;
-        lv_style_t data;
-    } style_;
+    enum class Section { Work, Gps, Wifi, Battery, Storage, System, Count };
 
+    void select(Section section);
+    void unbind();
+    static void on_focus(lv_event_t* event);
     static void on_state(lv_observer_t* observer, lv_subject_t* subject);
-    lv_observer_t* observer_ = nullptr;
 
-    lv_obj_t* root_ = nullptr;
-    void style_init();
-    void style_reset();
-    void item_create(item_t* item, lv_obj_t* par, const char* name, const char* img_src, const char* infos);
+    struct Row {
+        lv_obj_t* name;
+        lv_obj_t* value;
+    };
+
+    lv_obj_t* icon_ = nullptr;
+    lv_obj_t* title_ = nullptr;
+    lv_obj_t* number_ = nullptr;
+    std::array<lv_obj_t*, static_cast<size_t>(Section::Count)> segments_{};
+    std::array<Row, 5> rows_{};
+    const lv_font_t* compact_ = nullptr;
+    const lv_font_t* large_ = nullptr;
+    lv_observer_t* observer_ = nullptr;
+    const SystemInfosState* state_ = nullptr;
+    Section section_ = Section::Count;
+    bool relayout_ = false;
 };
 } // namespace page

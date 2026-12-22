@@ -149,7 +149,7 @@ void DialplateView::top_info_create(lv_obj_t* par) {
         auto* bar = style::box(cont, bar_x + i * bar_step, 44, bar_width, 4);
         lv_obj_set_style_radius(bar, 2, 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(bar, style::kBorder, 0);
+        lv_obj_set_style_bg_color(bar, style::kTrack, 0);
         ui.top_info.position_bars[i] = bar;
     }
 
@@ -268,7 +268,7 @@ void DialplateView::update(const DialplateState& device) {
         lv_obj_set_y(ui.top_info.position_label, hero_y);
     for (int i = 0; i < 3; ++i) {
         auto* bar = ui.top_info.position_bars[i];
-        const auto color = i < look.level ? look.color : style::kBorder;
+        const auto color = i < look.level ? look.color : style::kTrack;
         settings_style::set_visible(bar, look.level >= 0);
         if (lv_color_to_u32(lv_obj_get_style_bg_color(bar, LV_PART_MAIN)) != lv_color_to_u32(color))
             lv_obj_set_style_bg_color(bar, color, 0);

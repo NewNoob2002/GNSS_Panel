@@ -23,6 +23,7 @@ const char* const texts[] = {
     "Restarting",
     "Back: cancel",
     "Do not remove power",
+    "Keep holding to\nforce shutdown",
     "XYZ\nRinex",
     "infinite\n15min\n1hour\n2hour\n4hour\n24hour",
     "TRIMTALK\nTRIMMK3\nTT450S\nTRANSEOT\nSOUTH\nHUACE\nSATEL\nCSS",

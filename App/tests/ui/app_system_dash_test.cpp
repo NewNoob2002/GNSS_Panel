@@ -1,12 +1,17 @@
+#include <array>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
+#include <limits>
 #include <string>
 #include <vector>
 #include "App.h"
 #include "DemoStatus.h"
 #include "DomainTestInput.hpp"
+#include "FixedFormat.h"
 #include "Log.h"
 #include "UI/Common/BatteryStyle.h"
 #include "UI/Common/PageStyle.h"
@@ -44,6 +49,7 @@ constexpr i18n::TextId inventory_titles[] = {i18n::TextId::SystemWorkTitle,    i
                                              i18n::TextId::SystemWifiTitle,    i18n::TextId::SystemBatteryTitle,
                                              i18n::TextId::SystemStorageTitle, i18n::TextId::SystemTitle};
 uint16_t frame[width * height], pixels[width * 20];
+unsigned flush_count = 0;
 App* active = nullptr;
 std::vector<std::string> boot_logs;
 void boot_log_sink(AppLogLevel, const char* module, const char* message, void*) {
@@ -65,6 +71,7 @@ unsigned red_nodes(lv_obj_t* root) {
 
 void
 flush(lv_display_t* driver, const lv_area_t* area, uint8_t* px_map) {
+    ++flush_count;
     uint16_t* colors = (uint16_t*)px_map;
     assert(area->x1 >= 0 && area->y1 >= 0 && area->x2 < width && area->y2 < height);
     for (int y = area->y1; y <= area->y2; ++y)
@@ -190,15 +197,7 @@ capture(lv_display_t* display, const std::string& directory, const std::string& 
         unsigned settle_ms = 400) {
     advance(settle_ms);
     lv_obj_update_layout(lv_screen_active());
-    // Inactive information cards are intentionally translated outside the viewport.
-    const bool infos = std::strcmp(active->current_page(), "Pages/SystemInfos") == 0;
-    auto* checked = lv_screen_active();
-    if (infos) {
-        auto* focused = active->focused();
-        checked = lv_obj_get_parent(focused) == lv_screen_active() ? lv_obj_get_child(focused, 0)
-                                                                   : lv_obj_get_parent(focused);
-    }
-    check_layout(checked);
+    check_layout(lv_screen_active());
     auto* position = label(lv_layer_top(), "DEMO");
     if (!position || on_screen(position) != status) {
         std::fprintf(stderr, "capture failed: %s position=%p visible=%d expected=%d\n", name.c_str(),
@@ -219,6 +218,300 @@ capture(lv_display_t* display, const std::string& directory, const std::string& 
     }
     assert(std::fclose(file) == 0);
 }
+void expect_infos_values(std::initializer_list<const char*> values) {
+    for (const char* value : values) {
+        auto* found = label(lv_screen_active(), value);
+        if (!found)
+            std::fprintf(stderr, "SystemInfos missing value: %s\n", value);
+        assert(found && on_screen(found));
+    }
+}
+
+void check_infos_page(unsigned page) {
+    assert(std::strcmp(active->current_page(), "Pages/SystemInfos") == 0);
+    lv_obj_update_layout(lv_screen_active());
+    auto* group = lv_group_get_default();
+    assert(lv_group_get_obj_count(group) == std::size(inventory_titles));
+    auto* root = lv_obj_get_parent(active->focused());
+    assert(lv_obj_get_parent(root) == lv_screen_active());
+    assert(!lv_obj_is_scrollable(root) && lv_obj_get_scroll_y(root) == 0);
+    assert(lv_obj_get_style_outline_width(root, LV_PART_MAIN) == 0);
+    assert(active->focused() == lv_group_get_obj_by_index(group, static_cast<int32_t>(page)));
+    char number[12];
+    std::snprintf(number, sizeof(number), "%u / %zu", page + 1, std::size(inventory_titles));
+    auto* title = label(root, i18n::text(inventory_titles[page]));
+    auto* page_number = label(root, number);
+    assert(title && page_number && label(root, "DEMO"));
+    for (size_t i = 0; i < std::size(inventory_titles); ++i) {
+        if (i != page)
+            assert(!label(root, i18n::text(inventory_titles[i])));
+    }
+    lv_obj_t* rail = nullptr;
+    std::vector<lv_obj_t*> checked;
+    for (uint32_t index = 0; index < lv_obj_get_child_count(root); ++index) {
+        auto* object = lv_obj_get_child(root, index);
+        if (lv_obj_is_hidden(object))
+            continue;
+        if (lv_obj_get_style_border_width(object, LV_PART_MAIN) == 2
+            && lv_color_eq(lv_obj_get_style_border_color(object, LV_PART_MAIN), page::style::kAccent))
+            rail = object;
+        if (lv_obj_check_type(object, &lv_label_class)) {
+            const auto area = object_coords(object);
+            const auto* font = lv_obj_get_style_text_font(object, LV_PART_MAIN);
+            const auto spacing = lv_obj_get_style_text_letter_space(object, LV_PART_MAIN);
+            const auto mode = lv_label_get_long_mode(object);
+            assert(mode == LV_LABEL_LONG_MODE_CLIP || mode == LV_LABEL_LONG_MODE_WRAP);
+            const auto text_width = mode == LV_LABEL_LONG_MODE_CLIP ? LV_COORD_MAX : lv_obj_get_width(object);
+            lv_point_t extent{};
+            lv_text_get_size(&extent, lv_label_get_text(object), font, spacing, 0, text_width, LV_TEXT_FLAG_NONE);
+            if (extent.x > lv_obj_get_width(object) || extent.y > lv_obj_get_height(object) || area.y2 > height - 6)
+                std::fprintf(stderr, "SystemInfos layout %u: %s (%d×%d in %d×%d, y2=%d)\n", page,
+                             lv_label_get_text(object), extent.x, extent.y, lv_obj_get_width(object),
+                             lv_obj_get_height(object), area.y2);
+            assert(extent.x <= lv_obj_get_width(object) && extent.y <= lv_obj_get_height(object));
+            assert(area.y2 <= height - 6);
+            if (area.x1 >= 91 && (page == 3 || page == 4))
+                assert(area.y1 >= 10 && area.y2 <= height - 11);
+            checked.push_back(object);
+        } else if (lv_obj_check_type(object, &lv_image_class) || lv_obj_get_group(object) == group) {
+            checked.push_back(object);
+        }
+    }
+    assert(rail);
+    const auto rail_area = object_coords(rail);
+    const auto page_area = object_coords(page_number);
+    for (unsigned i = 0; i < lv_group_get_obj_count(group); ++i) {
+        auto* segment = lv_group_get_obj_by_index(group, static_cast<int32_t>(i));
+        const auto area = object_coords(segment);
+        assert(area.x1 > rail_area.x1 + 1 && area.x2 < rail_area.x2 - 1);
+        assert(area.y1 > page_area.y2 && area.y2 < rail_area.y2 - 1);
+        assert(lv_color_eq(lv_obj_get_style_bg_color(segment, LV_PART_MAIN),
+                           i == page ? page::style::kAccent : page::style::kTrack));
+    }
+    for (size_t i = 0; i < checked.size(); ++i) {
+        const auto a = object_coords(checked[i]);
+        for (size_t j = 0; j < i; ++j) {
+            const auto b = object_coords(checked[j]);
+            if (!(a.x2 < b.x1 || b.x2 < a.x1 || a.y2 < b.y1 || b.y2 < a.y1))
+                std::fprintf(stderr, "SystemInfos page %u overlap: [%d,%d,%d,%d] and [%d,%d,%d,%d]\n",
+                             page, a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
+            assert(a.x2 < b.x1 || b.x2 < a.x1 || a.y2 < b.y1 || b.y2 < a.y1);
+        }
+    }
+    check_layout(root);
+}
+
+unsigned count_infos_value(lv_obj_t* object, const char* text) {
+    if (lv_obj_is_hidden(object))
+        return 0;
+    if (lv_obj_check_type(object, &lv_label_class))
+        return std::strcmp(lv_label_get_text(object), text) == 0;
+    unsigned count = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+        count += count_infos_value(lv_obj_get_child(object, i), text);
+    return count;
+}
+
+void system_infos_scenarios(lv_display_t* display, const std::string& output) {
+    auto& demo = demo::model();
+    const auto saved = demo;
+    const std::string wide_ssid = "WIDE-%%%%%%-TAIL";
+    const std::string wide_file(16, '%');
+    const std::string wide_firmware(15, '%');
+    const std::string wide_build(23, '%');
+    const float largest_space = std::nextafter(static_cast<float>(app::kFixedLimit), 0.0f);
+    char displayed_space[32];
+    app::format_fixed(displayed_space, sizeof(displayed_space), largest_space, 0, " MB");
+    const char* na;
+    {
+        i18n::set_language(i18n::Language::English);
+        demo.power = {};
+        demo.board.capabilities.simulated = true;
+        App app;
+        active = &app;
+        assert(app.init());
+        advance(400);
+        for (auto language : {i18n::Language::English, i18n::Language::Russian}) {
+            assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {language}) == DataNode::RES_OK);
+            na = i18n::text(i18n::TextId::NotAvailable);
+            demo.work.valid = true;
+            demo.work.mode = hal::WorkMode::Rover;
+            demo.work.radio_on = true;
+            demo.work.ntrip = hal::NtripRole::Client;
+            demo.gnss.position_valid = true;
+            demo.gnss.latitude = -90.0;
+            demo.gnss.longitude = -180.0;
+            demo.gnss.altitude = -std::nextafter(app::kFixedLimit, 0.0);
+            demo.wifi.valid = true;
+            demo.wifi.station = true;
+            demo.wifi.on = true;
+            demo.wifi.pending = false;
+            demo.wifi.ip = {255, 255, 255, 255};
+            std::strcpy(demo.wifi.ssid.data(), wide_ssid.c_str());
+            demo.battery = {true, 100, 100.0f, 8.4f, true, 100.0f, hal::ChargeState::Fast, true};
+            demo.recorder.valid = true;
+            demo.recorder.recording = demo.recorder.reported_recording = true;
+            demo.recorder.type = 1;
+            demo.recorder.interval = 0;
+            demo.recorder.space_mb = largest_space;
+            std::strcpy(demo.recorder.name.data(), wide_file.c_str());
+            std::strcpy(demo.board.firmware.data(), wide_firmware.c_str());
+            std::strcpy(demo.board.build.data(), wide_build.c_str());
+            demo.board.uptime_s = std::numeric_limits<uint32_t>::max();
+            advance(1400);
+            assert(app.show_page("Pages/SystemInfos"));
+            advance(600);
+            check_infos_page(0);
+            expect_infos_values({i18n::text(i18n::TextId::WorkModeRover), i18n::text(i18n::TextId::StatusOn),
+                                 i18n::text(i18n::TextId::NtripClient)});
+            const auto idle_flushes = flush_count;
+            ++demo.gnss.satellites_used; // 更新未显示的数值及类别，当前页无需重绘。
+            advance(1400);
+            assert(flush_count == idle_flushes);
+
+            product_click(App::Key::Function);
+            check_infos_page(1);
+            expect_infos_values({"-90.000000", "-180.000000", "-999999999999999.88 m"});
+            demo.gnss.altitude = std::numeric_limits<double>::max();
+            advance(1400);
+            expect_infos_values({"--- m"});
+            product_click(App::Key::Function);
+            check_infos_page(2);
+            expect_infos_values({"255.255.255.255"});
+            assert(!label(lv_screen_active(), ("STA-" + wide_ssid).c_str()));
+            auto* root = lv_obj_get_parent(app.focused());
+            bool shortened = false;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+                auto* object = lv_obj_get_child(root, i);
+                if (!lv_obj_check_type(object, &lv_label_class) || lv_obj_is_hidden(object))
+                    continue;
+                const std::string value = lv_label_get_text(object);
+                if (value.find("STA-WIDE") == 0 && value.find("...") != std::string::npos
+                    && value.size() >= 4 && value.substr(value.size() - 4) == "TAIL")
+                    shortened = true;
+            }
+            assert(shortened);
+            std::strcpy(demo.wifi.ssid.data(), "База");
+            advance(1400);
+            expect_infos_values({"STA-База"});
+            std::strcpy(demo.wifi.ssid.data(), "\xe6\xb5\x8b");
+            advance(1400);
+            expect_infos_values({na, "255.255.255.255"});
+            demo.wifi.valid = false;
+            demo.wifi.pending = true;
+            advance(1400);
+            assert(count_infos_value(root, na) == 2);
+            expect_infos_values({"..."});
+
+            product_click(App::Key::Function);
+            check_infos_page(3);
+            expect_infos_values({"100.0%", "8.40 V", "100.0 °C", i18n::text(i18n::TextId::BatteryExternalPower)});
+            const auto other = language == i18n::Language::English ? i18n::Language::Russian : i18n::Language::English;
+            assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {other}) == DataNode::RES_OK);
+            check_infos_page(3);
+            expect_infos_values({i18n::text(i18n::TextId::BatteryExternalPower)});
+            assert(dp::Settings::notify(*DataProc::Broker()->mainNode(), {language}) == DataNode::RES_OK);
+            demo.battery.valid = false;
+            advance(1400);
+            assert(count_infos_value(root, na) == 4);
+            check_infos_page(3);
+
+            product_click(App::Key::Function);
+            check_infos_page(4);
+            char interval[32];
+            i18n::option_text(i18n::TextId::RecordIntervalOptions, 0, interval, sizeof(interval));
+            expect_infos_values({i18n::text(i18n::TextId::StatusOn), wide_file.c_str(), displayed_space, "Rinex", interval});
+            std::strcpy(demo.recorder.name.data(), "a\xe6\xb5\x8b\xff");
+            advance(1400);
+            expect_infos_values({na});
+            assert(!label(lv_screen_active(), wide_file.c_str()));
+            demo.recorder.recording = demo.recorder.reported_recording = false;
+            demo.recorder.space_mb = std::numeric_limits<float>::max();
+            advance(1400);
+            expect_infos_values({i18n::text(i18n::TextId::StatusOff), "-", "--- MB", "Rinex", interval});
+            demo.recorder.valid = false;
+            advance(1400);
+            assert(count_infos_value(root, na) == 5);
+
+            product_click(App::Key::Function);
+            check_infos_page(5);
+            expect_infos_values({wide_firmware.c_str(), "1193046:28:15", "0", wide_build.c_str()});
+            demo.board.firmware.fill(static_cast<char>(0xff));
+            demo.board.build.fill(static_cast<char>(0xff));
+            demo.board.firmware.back() = demo.board.build.back() = '\0';
+            advance(1400);
+            check_infos_page(5);
+            expect_infos_values({"1193046:28:15", "0"});
+            assert(count_infos_value(root, na) == 2);
+            demo.board.firmware[0] = demo.board.build[0] = '\0';
+            advance(1400);
+            assert(count_infos_value(root, na) == 2);
+            product_click(App::Key::Function);
+            check_infos_page(0);
+            demo.work.valid = false;
+            demo.gnss.position_valid = false;
+            advance(1400);
+            assert(count_infos_value(root, na) == 3);
+            product_click(App::Key::Function);
+            check_infos_page(1);
+            assert(count_infos_value(root, na) == 3);
+            product_click(App::Key::Function, true);
+            assert(std::strcmp(app.current_page(), "Pages/Startup") == 0);
+            assert(!DataProc::Broker()->search("SystemInfosModel"));
+
+            demo.work.valid = demo.gnss.position_valid = demo.wifi.valid = demo.battery.valid = demo.recorder.valid = true;
+            demo.gnss.latitude = -89.999999;
+            demo.gnss.longitude = -179.999999;
+            demo.gnss.altitude = 12.5;
+            demo.wifi.pending = false;
+            demo.wifi.ip = {192, 168, 100, 200};
+            std::strcpy(demo.wifi.ssid.data(), "WWWWWW-BASE-LINK");
+            demo.battery = {true, 85, 85.0f, 8.08f, true, 28.5f, hal::ChargeState::NotCharging, true};
+            demo.recorder.recording = demo.recorder.reported_recording = true;
+            demo.recorder.interval = 1;
+            demo.recorder.space_mb = 1228.8f;
+            std::strcpy(demo.recorder.name.data(), "WWWWWWWWWWWW.OBS");
+            std::strcpy(demo.board.firmware.data(), "1.0.0");
+            std::strcpy(demo.board.build.data(), "Dec 22 2026 12:34:56");
+            demo.board.uptime_s = 16;
+            advance(1400);
+            assert(app.show_page("Pages/SystemInfos"));
+            advance(600);
+            const std::string suffix = language == i18n::Language::English ? "-en" : "-ru";
+            for (unsigned page = 0; page < std::size(inventory_titles); ++page) {
+                check_infos_page(page);
+                capture(display, output, "SystemInfos-Final-" + std::to_string(page) + suffix, false);
+                input(App::InputAction::NextFocus);
+            }
+            check_infos_page(0);
+            product_click(App::Key::Power);
+        }
+
+        lv_mem_monitor_t warm{};
+        for (unsigned visit = 0; visit < 16; ++visit) {
+            assert(app.show_page("Pages/SystemInfos"));
+            advance(700);
+            check_infos_page(0);
+            for (unsigned i = 0; i < std::size(inventory_titles); ++i)
+                input(App::InputAction::NextFocus);
+            input(App::InputAction::Confirm);
+            assert(std::strcmp(app.current_page(), "Pages/Startup") == 0);
+            assert(!DataProc::Broker()->search("SystemInfosModel"));
+            advance(700);
+            lv_mem_monitor_t pool{};
+            lv_mem_monitor(&pool);
+            if (visit == 3)
+                warm = pool;
+            if (visit > 3) {
+                assert(pool.used_cnt == warm.used_cnt);
+                assert(pool.free_size == warm.free_size);
+            }
+        }
+    }
+    active = nullptr;
+    demo = saved;
+}
+
 void check_form_labels(lv_obj_t* obj);
 void check_saveconfig_bounds(lv_obj_t* obj);
 
@@ -760,8 +1053,7 @@ void check_saveconfig_spinner(lv_obj_t* ring, lv_anim_exec_xcb_t countdown) {
     auto* icon = lv_obj_get_child(ring, 2);
     assert(!lv_obj_is_hidden(icon));
     assert(lv_image_get_src(icon) == resource_pool::get_image("ui_power_large"));
-    assert(lv_color_to_u32(lv_obj_get_style_image_recolor(icon, LV_PART_MAIN))
-           == lv_color_to_u32(page::style::kDanger));
+    assert(lv_color_eq(lv_obj_get_style_image_recolor(icon, LV_PART_MAIN), page::style::kDangerText));
     lv_obj_update_layout(ring);
     assert(lv_obj_get_x(icon) * 2 + lv_obj_get_width(icon) == lv_obj_get_width(ring));
     assert(lv_obj_get_y(icon) * 2 + lv_obj_get_height(icon) == lv_obj_get_height(ring));
@@ -1022,6 +1314,9 @@ int main(int argc, char** argv) {
         assert(std::strcmp(app.current_page(), "Pages/Dialplate") == 0);
         assert(!app.back());
         test_input::status(DemoStatus::sample(16000));
+        // 首次进入首页默认聚焦工作配置（索引 0），前进三次到系统入口（索引 3）。
+        input(App::InputAction::NextFocus);
+        input(App::InputAction::NextFocus);
         input(App::InputAction::NextFocus);
         input(App::InputAction::Confirm);
         assert(std::strcmp(app.current_page(), "Pages/SystemDash") == 0);
@@ -1148,46 +1443,38 @@ int main(int argc, char** argv) {
             assert(on_screen(label(lv_layer_top(), "DEMO"))); // SystemDash 与其他设置页一样显示状态栏。
             assert(app.show_page("Pages/SystemInfos"));
             advance(400);
-            assert(label(lv_screen_active(), "31.230400\n121.473700\n12.50 m")); // Simulated Device data.
-            assert(label(lv_screen_active(), "1.0.0\n00:00:16\n1\nDEMO-001"));
-            assert(!label(lv_screen_active(), "N/A"));
+            check_infos_page(0);
+            assert(label(lv_screen_active(), i18n::text(i18n::TextId::WorkModeRover)));
+            assert(count_infos_value(lv_obj_get_parent(app.focused()), i18n::text(i18n::TextId::NotAvailable))
+                   == (demo::model().work.ntrip == hal::NtripRole::None ? 1U : 0U));
             assert(!DataProc::Broker()->search("SystemLoadingModel"));
             assert(!label(lv_screen_active(), i18n::text(i18n::TextId::SystemInitialization)));
             assert(!label(lv_screen_active(), i18n::text(i18n::TextId::InitializationConfig)));
-            assert(lv_group_get_obj_count(lv_group_get_default()) == 7);
-            auto* entry_root = app.focused();
-            assert(lv_obj_get_parent(entry_root) == lv_screen_active());
-            assert(lv_obj_get_style_outline_width(entry_root, LV_PART_MAIN) == 0);
-            product_click(App::Key::Function); // root -> Work
-            focused(i18n::TextId::SystemWorkTitle);
+            auto* entry = app.focused();
             product_click(App::Key::Function);
-            focused(i18n::TextId::SystemGpsTitle); // One Next must advance to the next visible inventory section.
+            check_infos_page(1);
+            expect_infos_values({"31.230400", "121.473700", "12.50 m"});
             input(App::InputAction::PreviousFocus);
-            focused(i18n::TextId::SystemWorkTitle);
-            auto* scroller = lv_obj_get_parent(lv_obj_get_parent(app.focused()));
-            assert(lv_obj_get_height(scroller) == height && lv_obj_get_scroll_y(scroller) == 0);
-            int32_t previous_scroll_y = 0;
-            for (unsigned card = 0; card < 6; ++card) {
-                const auto scroll_y = lv_obj_get_scroll_y(scroller);
-                assert(scroll_y >= previous_scroll_y); // Forward traversal must never scroll upward.
-                previous_scroll_y = scroll_y;
-                focused(inventory_titles[card]);
+            assert(app.focused() == entry);
+            for (unsigned card = 0; card < std::size(inventory_titles); ++card) {
+                check_infos_page(card);
+                if (card == 5)
+                    expect_infos_values({"1.0.0", "00:00:16", "1", "DEMO-001"});
                 capture(display, output, "SystemInfos-" + std::to_string(card) + suffix, false);
                 product_click(App::Key::Function);
             }
-            assert(app.focused() == entry_root);
-            assert(lv_obj_get_scroll_y(scroller) == 0);
+            assert(app.focused() == entry);
+            check_infos_page(0);
             input(App::InputAction::PreviousFocus);
-            focused(i18n::TextId::SystemTitle);
-            product_click(App::Key::Power); // 选择信息卡直接返回。
+            check_infos_page(5);
+            product_click(App::Key::Power);
             assert(std::strcmp(app.current_page(), "Pages/SystemDash") == 0);
             assert(app.show_page("Pages/SystemInfos"));
             advance(400);
-            assert(lv_obj_get_parent(app.focused()) == lv_screen_active()); // 每次进入从根页开始。
-            assert(label(lv_screen_active(), "1.0.0\n00:00:16\n1\nDEMO-001"));
-            assert(lv_group_get_obj_count(lv_group_get_default()) == 7);
+            check_infos_page(0);
+            assert(label(lv_screen_active(), i18n::text(i18n::TextId::WorkModeRover)));
             capture(display, output, "SystemInfos-Reopen" + suffix, false);
-            product_click(App::Key::Power); // 根页也可点击返回。
+            product_click(App::Key::Power); // 第 1 页也可直接退出。
             assert(on_screen(label(lv_layer_top(), "DEMO"))); // 返回 SystemDash，状态栏保持显示。
             assert(app.show_page("Pages/StarMap"));
             advance(600);
@@ -1310,21 +1597,24 @@ int main(int argc, char** argv) {
         capture(display, output, "Startup-modern" + suffix, false);
         assert(app.show_page("Pages/SystemInfos"));
         advance(400);
-        assert(label(lv_screen_active(), "1.0.0\n00:00:16\n0\nDEMO-001"));
-        assert(lv_group_get_obj_count(lv_group_get_default()) == 7);
-        assert(lv_obj_get_parent(app.focused()) == lv_screen_active());
+        check_infos_page(0);
         assert(!label(lv_screen_active(), i18n::text(i18n::TextId::SystemInitialization)));
-        product_click(App::Key::Function); // root -> Work
-        for (unsigned section = 0; section < 6; ++section) {
-            focused(inventory_titles[section]);
+        input(App::InputAction::PreviousFocus);
+        check_infos_page(5);
+        expect_infos_values({"1.0.0", "00:00:16", "0", "DEMO-001"});
+        product_click(App::Key::Function);
+        check_infos_page(0);
+        for (unsigned section = 0; section < std::size(inventory_titles); ++section) {
+            check_infos_page(section);
             product_click(App::Key::Function);
         }
-        assert(lv_obj_get_parent(app.focused()) == lv_screen_active());
+        check_infos_page(0);
         product_click(App::Key::Function, true);
         assert(std::strcmp(app.current_page(), "Pages/Startup") == 0);
         active = nullptr;
     }
     assert(DataProc::Broker()->getNodeNumber() == 0);
+    system_infos_scenarios(display, output);
     saveconfig_scenarios(display, output);
     app_log_set_sink(nullptr, nullptr);
     // The View also handles all-success and multiple-failure outcomes, then resets on fresh initialization.

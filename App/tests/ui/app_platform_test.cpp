@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <vector>
 #include "App.h"
 #include "DataProc/DataProc.h"
@@ -441,6 +442,15 @@ int main() {
         assert(on_page("Pages/Startup"));
         assert(!hal_test::snapshot<dp::Version>().capabilities.simulated && !find_text(lv_screen_active(), "DEMO"));
 
+        // 无强制关机能力的 RK3506 路径，即使注入完整的已按住时长也不创建提示。
+        assert(hal_test::snapshot<dp::Version>().capabilities.forced_shutdown_hold_ms == 0);
+        app.on_key(App::Key::Function, true);
+        sample_keys(2600);
+        app.poll_keys(lv_tick_get(), 2500);
+        assert(!find_text(lv_layer_top(), i18n::text(i18n::TextId::ForcedShutdownHold)));
+        app.on_key(App::Key::Function, false);
+        sample_keys(300);
+
         // Cold boot: the Power key that powered the board is already held when the UI starts polling. Startup's
         // hold must still count from it (gesture cancellation only stops it from becoming a click).
         app.on_key(App::Key::Power, true);
@@ -502,11 +512,22 @@ int main() {
         // SystemInfos cards from device data (formats as on the former HC32 pages).
         assert(app.show_page("Pages/SystemInfos"));
         advance(500);
-        assert(find_text(lv_screen_active(), "22.543096\n114.057865\n8.25 m"));
-        assert(find_text(lv_screen_active(), "AP-X1PRO-TEST\nOFF\n10.0.0.7"));
-        assert(find_text(lv_screen_active(), "64.5%\n7.71 V\n31.0 °C"));
-        assert(find_text(lv_screen_active(), "V2.4.4\n01:02:05\n0\n2026-10-19"));
-        assert(find_text(lv_screen_active(), i18n::text(i18n::TextId::WorkModeBase)));
+        const auto values = [](std::initializer_list<const char*> expected) {
+            for (const char* text : expected)
+                assert(find_text(lv_screen_active(), text));
+        };
+        values({i18n::text(i18n::TextId::WorkModeBase)});
+        app.on_input(App::InputAction::NextFocus);
+        values({"22.543096", "114.057865", "8.25 m"});
+        app.on_input(App::InputAction::NextFocus);
+        values({"AP-X1PRO-TEST", "OFF", "10.0.0.7"});
+        app.on_input(App::InputAction::NextFocus);
+        values({"64.5%", "7.71 V", "31.0 °C"});
+        app.on_input(App::InputAction::PreviousFocus);
+        values({"AP-X1PRO-TEST", "OFF", "10.0.0.7"});
+        for (int i = 0; i < 3; ++i)
+            app.on_input(App::InputAction::NextFocus);
+        values({"V2.4.4", "01:02:05", "0", "2026-10-19"});
         assert(app.back());
         advance(500);
 

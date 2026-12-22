@@ -77,7 +77,14 @@ void InputRouter::dispatch_input(const InputAction action) {
 }
 
 void InputRouter::cancel_input() {
-    (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Both, false, true});
+    cancel_shutdown_hint();
+    if (function_pressed_ && shutdown_hint_.available()) {
+        // 实体键仍按着，取消浮层和手势后要等真正松手，避免下一次电平采样被当作新按压。
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Power, false, true});
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Function});
+    } else {
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Both, false, true});
+    }
     key_page_ = current_page();
     pending_action_ = InputAction::None;
     next_waiting_ = false;
@@ -96,6 +103,17 @@ void InputRouter::cancel_input() {
     }
 }
 
+void InputRouter::cancel_shutdown_hint() {
+    shutdown_hint_.hide();
+    shutdown_hold_cancelled_ |= function_pressed_;
+}
+
+void InputRouter::set_shutdown_state(bool shutting_down, bool entering_standby) {
+    shutting_down_ = shutting_down;
+    if (shutting_down || entering_standby)
+        cancel_shutdown_hint();
+}
+
 void InputRouter::cancel_keys() {
     (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel});
     repeat_ = Repeat::Blocked;
@@ -105,6 +123,11 @@ void InputRouter::cancel_keys() {
 }
 
 void InputRouter::on_key(App::Key key, bool pressed) {
+    if (key == App::Key::Function) {
+        function_pressed_ = pressed;
+        if (!pressed)
+            shutdown_hint_.hide();
+    }
     (void)dp::Button::notify(account_, {dp::ButtonOperation::Level,
         key == App::Key::Power ? dp::ButtonKey::Power : dp::ButtonKey::Function, pressed});
 }
@@ -115,7 +138,18 @@ void InputRouter::on_key_at(App::Key key, bool pressed, uint64_t event_ms) {
     poll_keys(event_ms);
 }
 
-void InputRouter::poll_keys(uint64_t now_ms) {
+void InputRouter::poll_keys(uint64_t now_ms, uint32_t forced_shutdown_elapsed_ms) {
+    // 原始电平可先于 HAL 采到松手。等 HAL 清零再解除取消，避免瞬时松开后重新弹出。
+    if (!function_pressed_ && forced_shutdown_elapsed_ms == 0)
+        shutdown_hold_cancelled_ = false;
+    // 使用平台的实际按住时长，在切页丢弃手势前更新全局提示。
+    if (function_pressed_ && !shutdown_hold_cancelled_ && !shutting_down_
+        && shutdown_hint_.update(forced_shutdown_elapsed_ms)) {
+        next_waiting_ = false;
+        if (pending_action_ == InputAction::NextFocus || pending_action_ == InputAction::Back)
+            pending_action_ = InputAction::None;
+        (void)dp::Button::notify(account_, {dp::ButtonOperation::Cancel, dp::ButtonKey::Function});
+    }
     if (manager_.isSwitching() || key_page_ != current_page()) {
         /** @brief 切页时仍推进节点时钟，保持旧时间戳不会重新启动去抖。 */
         cancel_keys();

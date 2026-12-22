@@ -1,4 +1,5 @@
 #include "BusinessDevice.h"
+#include "KeyTiming.h"
 #include "SystemState.h"
 #include "hal_device_checks.h"
 #include "mcu_config.h"
@@ -73,6 +74,7 @@ check_domain_devices() {
         assert(board.capabilities.wifi_available == (PRODUCT_SHUTDOWN_WIFI_BUTTON != 0));
         assert(board.capabilities.star_map == (PRODUCT_PAGE_STAR_MAP != 0));
         assert(board.capabilities.record_settings == (PRODUCT_RECORD_SETTINGS != 0));
+        assert(board.capabilities.forced_shutdown_hold_ms == HAL::kForcedShutdownHoldMs);
         const auto power_state = hal_test::read<hal::PowerState>(hal::names::Power);
         assert(power_state.powered_on == power.panel_power_on && power_state.standby == power.ShutdownComplete);
         assert(power_state.cause

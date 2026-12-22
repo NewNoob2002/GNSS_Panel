@@ -1,6 +1,7 @@
 #include "GpioPin.h"
 #include <HAL.h>
 #include "HoldTimer.h"
+#include "KeyTiming.h"
 #include "SystemState.h"
 #include <delay.h>
 
@@ -8,7 +9,7 @@
 // 单击/双击等操作由产品处理：带屏产品交给共享应用（AppPlatform），X1 见 Key_ProductInit()。
 static constexpr GpioPin powerKey(POWER_KEY_PIN);
 static constexpr GpioPin functionKey(FUNCTION_KEY_PIN);
-static HoldTimer force_shutdown_hold(2500U);
+static HoldTimer force_shutdown_hold(HAL::kForcedShutdownHoldMs);
 
 __attribute__((weak)) void
 HAL::Key_ProductInit() {}
@@ -42,4 +43,9 @@ HAL::Key_PowerPressed() {
 bool
 HAL::Key_FunctionPressed() {
     return !functionKey.read();
+}
+
+uint32_t
+HAL::Key_FunctionHeldMs(uint32_t now) {
+    return force_shutdown_hold.elapsed(now);
 }

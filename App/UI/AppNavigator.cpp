@@ -1,4 +1,5 @@
 #include "AppNavigator.h"
+#include "Def/DP_Version.h"
 
 using namespace page;
 
@@ -18,7 +19,12 @@ bool AppNavigator::init() {
         return false;
     language_ = settings.language;
     timer_ = lv_timer_create(on_navigation, 20, this);
-    return timer_ && manager_.push(name(PageId::Startup)) == PageManager::RES_TYPE::OK;
+    if (!timer_ || manager_.push(name(PageId::Startup)) != PageManager::RES_TYPE::OK)
+        return false;
+    dp::Version::State board;
+    if (dp::Version::pull(*DataProc::Broker()->mainNode(), board) == RES_OK)
+        input_.configure_shutdown_hint(board.capabilities.forced_shutdown_hold_ms);
+    return true;
 }
 
 void AppNavigator::stop() {
@@ -35,6 +41,7 @@ int AppNavigator::onEvent(EventParam_t* event) {
             language_ = settings.language;
             manager_.notifyLanguageChanged();
             warning_.apply_language();
+            input_.apply_language();
         }
         return RES_OK;
     }
@@ -44,8 +51,11 @@ int AppNavigator::onEvent(EventParam_t* event) {
         return RES_OK;
     }
     dp::PowerState power;
-    if (dp::Power::receive(event, power) == RES_OK)
+    if (dp::Power::receive(event, power) == RES_OK) {
+        input_.set_shutdown_state(power.pending || power.platform.shutting_down || power.navigation.shutdown,
+                                  power.navigation.standby);
         return RES_OK;
+    }
     dp::PageNaviState navigation;
     return dp::PageNavi::receive(event, navigation);
 }

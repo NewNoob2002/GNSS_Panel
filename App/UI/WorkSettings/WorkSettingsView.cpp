@@ -35,7 +35,7 @@ void WorkSettingsView::create(lv_obj_t* root) {
     settings_style::icon(network_card_, "ui_wifi", 146, 17, style::kInfo);
     for (int x : {46, 108}) {
         auto* link = style::box(network_card_, x, 24, 32, 2);
-        lv_obj_set_style_bg_color(link, style::kBorder, 0);
+        lv_obj_set_style_bg_color(link, style::kTrack, 0);
         lv_obj_set_style_bg_opa(link, LV_OPA_COVER, 0);
     }
     feedback_ = style::label(root, font, 8, 108, 278);
@@ -138,7 +138,7 @@ bool WorkSettingsView::update(const WorkSettingsState& state) {
                                                                     : i18n::text(feedback));
     settings_style::set_text_color(feedback_, feedback == TextId::RequestRejected || feedback == TextId::RequestTimeout
                                                       || feedback == TextId::SelectChannel
-                                                  ? style::kDanger
+                                                  ? style::kDangerText
                                               : feedback == TextId::RequestReceived ? style::kSuccess
                                               : hint                                ? style::kHighlight
                                                                                     : style::kMuted);

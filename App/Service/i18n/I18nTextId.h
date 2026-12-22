@@ -25,6 +25,7 @@ enum class TextId : size_t {
     SaveConfigRestarting,
     SaveConfigCancelHint,
     SaveConfigKeepPower,
+    ForcedShutdownHold,
     RecordTypeOptions,
     RecordIntervalOptions,
     WorkRadioProtocolOptions,

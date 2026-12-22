@@ -328,7 +328,8 @@ int main(int argc, char** argv) {
             advance(240);
             assert(std::strcmp(app.current_page(), "Pages/Dialplate") == 0); // Not before the 350 ms expansion.
             advance(100);
-            assert(std::strcmp(app.current_page(), "Pages/SystemInfos") == 0);
+            // First entry to Dialplate defaults to WorkSettings.
+            assert(std::strcmp(app.current_page(), "Pages/WorkSettings") == 0);
             advance(50);
             app.on_input(Input::Back);
             advance(10); // Leaving an expanded entry is immediate; the home page then collapses the panel.
@@ -342,25 +343,36 @@ int main(int argc, char** argv) {
             assert(collapsed.x1 == entry.x1 && collapsed.y1 == entry.y1 && collapsed.x2 == entry.x2
                    && collapsed.y2 == entry.y2);
             assert(lv_obj_get_style_bg_opa(panel, LV_PART_MAIN) == LV_OPA_TRANSP);
-            app.on_input(Input::NextFocus); // Unfrozen again.
-            assert(app.focused() != initial_focus);
+            // Returning from another child page remembers that entry instead of resetting to default_focus().
+            app.on_input(Input::NextFocus); // Unfrozen again: Work -> Record.
+            auto* moved_focus = app.focused();
+            assert(moved_focus && moved_focus != initial_focus);
+            advance(800);
+            app.on_input(Input::Confirm);
+            advance(400);
+            assert(std::strcmp(app.current_page(), "Pages/RecordConfig") == 0);
+            app.on_input(Input::Back);
+            advance(1500);
+            assert(std::strcmp(app.current_page(), "Pages/Dialplate") == 0);
+            assert(app.focused() == moved_focus);
             app.on_input(Input::PreviousFocus);
+            assert(app.focused() == initial_focus);
             advance(800);
             // Re-entering while the panel is still collapsing expands again instead of falling back to a slide.
             app.on_input(Input::Confirm);
             advance(400);
-            assert(std::strcmp(app.current_page(), "Pages/SystemInfos") == 0);
+            assert(std::strcmp(app.current_page(), "Pages/WorkSettings") == 0);
             app.on_input(Input::Back);
             advance(100);
             assert(lv_obj_get_style_bg_opa(panel, LV_PART_MAIN) < LV_OPA_COVER); // Fading while collapsing.
             app.on_input(Input::Confirm);
             advance(400);
-            assert(std::strcmp(app.current_page(), "Pages/SystemInfos") == 0);
-            auto* infos_root = app.focused();
-            while (lv_obj_get_parent(infos_root) != lv_screen_active()) {
-                infos_root = lv_obj_get_parent(infos_root);
+            assert(std::strcmp(app.current_page(), "Pages/WorkSettings") == 0);
+            auto* work_root = app.focused();
+            while (lv_obj_get_parent(work_root) != lv_screen_active()) {
+                work_root = lv_obj_get_parent(work_root);
             }
-            assert(lv_obj_get_x(infos_root) == 0); // Switched without the page's own slide.
+            assert(lv_obj_get_x(work_root) == 0); // Switched without the page's own slide.
             app.on_input(Input::Back);
             advance(1500);
             assert(lv_obj_get_style_bg_opa(panel, LV_PART_MAIN) == LV_OPA_TRANSP);
@@ -391,7 +403,7 @@ int main(int argc, char** argv) {
                 const char* label;
             } pages[] = {
                 {"Pages/WorkSettings", "TRIMTALK"}, {"Pages/RecordConfig", "XYZ"},
-                {"Pages/SystemInfos", "Firmware"},  {"Pages/SystemDash", "Language"},
+                {"Pages/SystemInfos", "Mode"},  {"Pages/SystemDash", "Language"},
                 {"Pages/StarMap", "SATELLITES"},    {"Pages/SaveConfig", "Powering off"},
             };
             for (const auto& page : pages) {
@@ -486,12 +498,11 @@ int main(int argc, char** argv) {
                     assert(!app.focused()); // 无可操作控件的静态页
                 }
                 if (infos) {
-                    lv_area_t hor_bar, ver_bar;
                     auto* badge = find_label(page_root, "DEMO");
-                    assert(badge);
-                    auto* scroller = lv_obj_get_parent(lv_obj_get_parent(badge));
-                    lv_obj_get_scrollbar_area(scroller, &hor_bar, &ver_bar);
-                    assert(ver_bar.x1 < ver_bar.x2 && object_coords(badge).x2 < ver_bar.x1);
+                    assert(badge && object_coords(badge).x1 > 0 && object_coords(badge).x2 < width_px);
+                    assert(!lv_obj_is_scrollable(page_root));
+                    assert(find_label(page_root, "2 / 6"));
+                    assert(find_label(page_root, "Latitude"));
                     assert(!find_label(page_root, i18n::text(i18n::TextId::InfoBrowseHint)));
                 }
                 if (std::strcmp(page.name, "Pages/SaveConfig") == 0) {

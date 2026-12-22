@@ -102,6 +102,7 @@ add_library(app_ui STATIC
     UI/StatusBar/StatusBarModel.cpp
     UI/BatteryWarning/BatteryWarning.cpp
     UI/BatteryWarning/BatteryWarningModel.cpp
+    UI/ShutdownHint.cpp
     UI/Dialplate/Dialplate.cpp
     UI/WorkSettings/WorkSettings.cpp
     UI/WorkSettings/WorkSettingsView.cpp

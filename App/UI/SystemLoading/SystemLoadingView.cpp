@@ -17,7 +17,7 @@ constexpr lv_color_t kOrange = style::kAccent;
 constexpr lv_color_t kGreen = style::kSuccess;
 constexpr lv_color_t kRed = style::kDanger;
 constexpr lv_color_t kGrey = style::kMuted;
-constexpr lv_color_t kTrack = style::kBorder;
+constexpr lv_color_t kTrack = style::kTrack;
 
 void set_opa(void* obj, int32_t opa) {
     lv_obj_set_style_opa(static_cast<lv_obj_t*>(obj), static_cast<lv_opa_t>(opa), 0);

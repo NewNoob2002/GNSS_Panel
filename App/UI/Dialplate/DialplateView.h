@@ -51,7 +51,7 @@ class DialplateView {
     const auto& widgets() const { return ui; }
     enum class Control { Work, Record, Menu, Power, Satellite, None };
     std::array<lv_obj_t*, 5> controls(bool star_map) const;
-    lv_obj_t* default_focus() const { return ui.btn_cont.btn_menu; }
+    lv_obj_t* default_focus() const { return ui.btn_cont.btn_map; }
     Control control(const lv_obj_t* object) const;
     /** @brief 绑定时立即渲染 Model 自有值；离页先解绑，卸载后不再触碰控件。 */
     bool bind(lv_subject_t* subject);

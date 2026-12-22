@@ -97,10 +97,10 @@ bool RecordConfigView::update(const RecordConfigState& state) {
     char space[24];
     app::format_fixed(space, sizeof(space), recorder.space_mb, 0, " MB");
     settings_style::set_text(space_, space);
-    settings_style::set_text_color(state_, recorder.recording ? style::kDanger : style::kText);
+    settings_style::set_text_color(state_, recorder.recording ? style::kDangerText : style::kText);
     settings_style::activity(status_dot_, recorder.recording || recorder.pending,
                              recorder.pending ? style::kAccent
-                             : recorder.recording    ? style::kDanger
+                             : recorder.recording    ? style::kDangerText
                                                    : style::kMuted);
     char value[64];
     i18n::option_text(TextId::RecordTypeOptions, state.type, value, sizeof(value));
@@ -131,7 +131,7 @@ bool RecordConfigView::update(const RecordConfigState& state) {
     settings_style::set_border_color(ui.record, recorder.recording ? style::kDanger : style::kBorder);
     settings_style::set_text(feedback_, state.feedback == TextId::Count ? "" : i18n::text(state.feedback));
     settings_style::set_text_color(feedback_, state.feedback == TextId::RequestRejected || state.feedback == TextId::RequestTimeout
-                                                  ? style::kDanger
+                                                  ? style::kDangerText
                                               : state.feedback == TextId::RequestReceived ? style::kSuccess
                                                                                     : style::kMuted);
     if (controls_changed)
