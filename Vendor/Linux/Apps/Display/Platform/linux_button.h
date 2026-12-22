@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** Normalized Power/Function evdev transitions for the test board. */
 enum linux_button_event {
     LINUX_BUTTON_NONE,
@@ -27,3 +31,7 @@ int linux_button_read_keys_timed(int event_fd, unsigned power_code, unsigned fun
                                  unsigned long long* time_ms);
 /** Test-board V+/V- mapping of linux_button_read_keys_timed(). */
 int linux_button_read_timed(int event_fd, unsigned long long* time_ms);
+
+#ifdef __cplusplus
+}
+#endif

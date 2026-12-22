@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum { RM_WIDTH = 126, RM_HEIGHT = 294 };
 
 /* Synchronous callbacks return 0 or -1 with errno. Pixels are wire-order RGB565.
@@ -26,5 +30,9 @@ struct Rm690a0 {
 int rm_init(struct Rm690a0* screen);
 int rm_write(struct Rm690a0* screen, int x, int y, int width, int height, const void* pixels, size_t bytes);
 int rm_release(struct Rm690a0* screen);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

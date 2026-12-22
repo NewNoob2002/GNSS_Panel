@@ -23,6 +23,11 @@ target_link_options(linux_display_test PRIVATE
 )
 add_test(NAME linux_display COMMAND linux_display_test)
 
+add_executable(display_runtime_test display_runtime_test.cpp)
+target_link_libraries(display_runtime_test PRIVATE linux::display_runtime)
+target_compile_options(display_runtime_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME display_runtime COMMAND display_runtime_test)
+
 include(${SHARED_APP_DIR}/tests/targets.cmake)
 # 编译未注册的 MVP 页面模板，避免接口随框架变更失效。
 add_subdirectory(${SHARED_APP_DIR}/UI/_Template app_page_template)

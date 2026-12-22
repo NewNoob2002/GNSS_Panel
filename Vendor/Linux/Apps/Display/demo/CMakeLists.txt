@@ -1,5 +1,5 @@
-add_executable(lvgl_demo lvgl_demo.c demo_perf.c)
-target_link_libraries(lvgl_demo PRIVATE linux::display linux::display_io lvgl::demos)
+add_executable(lvgl_demo lvgl_demo.cpp demo_perf.c)
+target_link_libraries(lvgl_demo PRIVATE linux::display_runtime lvgl::demos)
 target_compile_options(lvgl_demo PRIVATE -Wall -Wextra -Werror)
 
 add_executable(lvgl_demo_smoke

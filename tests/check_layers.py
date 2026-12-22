@@ -92,6 +92,7 @@ DIRECTORY_LAYER_MAP: List[Tuple[str, Tuple[int, Optional[int]]]] = [
     ("Vendor/Linux/Apps/Display/tests", (LAYER_L5, None)),
     ("Vendor/Linux/Apps/Display/Platform", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display/Panel", (LAYER_L4, None)),
+    ("Vendor/Linux/Apps/Display/Runtime", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display/Backends/Demo", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display", (LAYER_L5, None)),
     ("Vendor/Linux/Apps/Survey", (LAYER_L5, None)),
