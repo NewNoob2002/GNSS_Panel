@@ -3,6 +3,7 @@
 
 bool
 SpiMaster::begin() {
+    stalledFlag = false;
     // 顺序和字段取自原 SPI.cpp 的 begin / SPI_Settings。
     SPI_DeInit(config.regs);
     gpio_set_mode(config.sck, GPIO_OUTPUT_AF_PP, GPIO_LOW);
@@ -71,8 +72,24 @@ SpiMaster::beginDma() {
     return true;
 }
 
+// 一个字节的移位只需几十个周期；上限约为毫秒级，只有外设异常才会触发。
+template <typename Done>
+bool
+SpiMaster::waitFor(Done done) {
+    for (uint32_t attempts = 100000U; attempts != 0U; --attempts) {
+        if (done()) {
+            return true;
+        }
+    }
+    stalledFlag = true;
+    return false;
+}
+
 void
 SpiMaster::writeByte(uint8_t data) {
+    if (stalledFlag) {
+        return;
+    }
     // 保留原 SPI.cpp transfer 的 DR 读取与 TX/IDLNF 等待；不能用 RX ready 代替移位完成。
     if ((config.regs->CR1 & SPI_CR1_SPE) == 0U) {
         SPI_Cmd(config.regs, ENABLE);
@@ -80,9 +97,10 @@ SpiMaster::writeByte(uint8_t data) {
     volatile uint16_t received = config.regs->DR;
     (void)received;
     config.regs->DR = data;
-    while ((config.regs->SR & SPI_FLAG_TX_BUF_EMPTY) == 0U) {}
-    while (!isIdle()) {}
-    (void)config.regs->DR;
+    if (waitFor([this] { return (config.regs->SR & SPI_FLAG_TX_BUF_EMPTY) != 0U; })
+        && waitFor([this] { return isIdle(); })) {
+        (void)config.regs->DR;
+    }
 }
 
 void

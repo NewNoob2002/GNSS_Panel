@@ -19,5 +19,3 @@ bool Key_FunctionPressed();
 bool I2C_ProbeDevice(unsigned char address);
 void Display_SetBrightness(uint8_t value);
 } // namespace HAL
-
-void HAL_NVIC_SystemReset();

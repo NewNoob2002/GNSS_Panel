@@ -45,7 +45,7 @@ class SpiMaster {
     bool begin();
     /** 单独初始化可选 TX DMA，允许板级在面板 GPIO/SPI 初始化前调用；无配置或 LL 失败返回 false。 */
     bool beginDma();
-    /** 同步发送一个字节并等待移位完成；沿用原 transfer 的阻塞等待，仅限硬件正常且无在途 DMA。 */
+    /** 同步发送一个字节并等待移位完成，仅限无在途 DMA；等待有上限，超时后见 stalled()。 */
     void writeByte(uint8_t data);
     /** 同步逐字节发送；data 在 len>0 时须非空，调用者先结束在途 DMA，等待条件同 writeByte。 */
     void write(const uint8_t* data, size_t len);
@@ -57,11 +57,19 @@ class SpiMaster {
     bool isIdle() const;
     /** 依次禁用 DMA 通道与 SPI；由主循环在完成或超时时回收总线，不操作片选。 */
     void abort();
+    /** 同步发送曾超时：之后的同步发送直接返回，避免逐字节等待拖住主循环；begin() 后恢复。 */
+    bool
+    stalled() const {
+        return stalledFlag;
+    }
     /** 仅供所属 DMA 中断调用：清 TC 并置位完成标志，不等待、不操作 GPIO。 */
     void handleDmaIrq();
 
   private:
+    template <typename Done> bool waitFor(Done done);
+
     const Config config;
+    bool stalledFlag = false;
     bool dmaReady = false;
     volatile bool transferDone = false;
 };

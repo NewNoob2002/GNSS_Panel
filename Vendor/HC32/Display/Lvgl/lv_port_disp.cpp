@@ -1,5 +1,6 @@
 #include "board_display.h"
 #include <delay.h>
+#include <fault.h>
 #include "lv_port.h"
 #include "mcu_config.h"
 
@@ -194,9 +195,9 @@ lv_port_disp_poll() {
 
 void
 lv_port_disp_init() {
-    // 保留 DMA 先于面板 GPIO/SPI 初始化的顺序；与旧 DMA_Init 失败一样停止初始化。
+    // 保留 DMA 先于面板 GPIO/SPI 初始化的顺序。失败时复位，不能停在这里：电源与主控通信都在主循环。
     if (!board_display_spi.beginDma() || !screen.init()) {
-        for (;;) {}
+        fault_reset(FAULT_DISPLAY, __builtin_return_address(0));
     }
     screen.fill(0x0000);
     screen.enableBacklight();
@@ -206,7 +207,7 @@ lv_port_disp_init() {
 #if PRODUCT_DISPLAY_BRIGHTNESS_FADE
         screen.setBrightness(0xFF);
 #endif
-        for (;;) {}
+        fault_reset(FAULT_DISPLAY, __builtin_return_address(0));
     }
     target_brightness = 0xFF;
 #if PRODUCT_DISPLAY_BRIGHTNESS_FADE
@@ -223,7 +224,7 @@ lv_port_reset() {
     // 重新初始化会发送命令，必须先让在途的 DMA 帧结束。
     wait_flush_idle();
     if (!screen.init()) {
-        for (;;) {}
+        fault_reset(FAULT_DISPLAY, __builtin_return_address(0));
     }
     screen.fill(0x0000);
     // 唤醒恢复用户选择，不重复冷启动动画。

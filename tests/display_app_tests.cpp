@@ -348,12 +348,6 @@ __wrap__ZN3HAL15Power_RequestOnEv() {
     return __real__ZN3HAL15Power_RequestOnEv();
 }
 
-void
-HAL_NVIC_SystemReset() {
-    std::fprintf(stderr, "unexpected app_fatal reset\n");
-    std::abort();
-}
-
 bool
 HAL::Key_PowerPressed() {
     return power_key;

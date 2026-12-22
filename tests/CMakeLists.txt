@@ -62,6 +62,7 @@ hc32_add_portable("x1_" "X1" test_fakes DRIVERS)
 hc32_add_portable("x1_gpio_" "X1" test_gpio_fakes GPIO)
 hc32_add_portable("clock_" "X1Pro" test_time_fakes CLOCK)
 hc32_add_portable("heap_" "X1Pro" proj::options HEAP)
+hc32_add_portable("fault_" "X1Pro" proj::options FAULT)
 
 # 1. firmware_tests
 add_executable(firmware_tests firmware_tests.cpp)
@@ -109,6 +110,10 @@ add_executable(heap_tests heap_tests.c)
 target_compile_definitions(heap_tests PRIVATE _DEFAULT_SOURCE)
 target_link_libraries(heap_tests PRIVATE hc32::heap_system hc32::segger_rtt hc32::heap_system_port)
 add_test(NAME heap_tests COMMAND heap_tests)
+
+add_executable(fault_record_tests fault_record_tests.c)
+target_link_libraries(fault_record_tests PRIVATE hc32::fault_system hc32::fault_system_port)
+add_test(NAME fault_record_tests COMMAND fault_record_tests)
 
 # 4. Power tests
 foreach(product X1 XBase)

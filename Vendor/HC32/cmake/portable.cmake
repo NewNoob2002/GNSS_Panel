@@ -5,7 +5,7 @@ get_filename_component(HC32_PORTABLE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUT
 #[[Create one isolated set of portable HC32 targets for a product and hardware port.
    The prefix is empty for firmware/simulator and distinct for each host fixture.]]
 function(hc32_add_portable prefix product port)
-    cmake_parse_arguments(PORTABLE "DRIVERS;DISPLAY;SPI;GPIO;CLOCK;HEAP;FIRMWARE" "" "" ${ARGN})
+    cmake_parse_arguments(PORTABLE "DRIVERS;DISPLAY;SPI;GPIO;CLOCK;HEAP;FAULT;FIRMWARE" "" "" ${ARGN})
     set(HC32_PREFIX "${prefix}")
     set(HC32_PRODUCT "${product}")
     set(HC32_PORT "${port}")
@@ -15,7 +15,7 @@ function(hc32_add_portable prefix product port)
     else()
         set(HC32_PORTABLE TRUE)
     endif()
-    if(PORTABLE_CLOCK OR PORTABLE_HEAP)
+    if(PORTABLE_CLOCK OR PORTABLE_HEAP OR PORTABLE_FAULT)
         if(PORTABLE_HEAP)
             if(NOT TARGET hc32::segger_rtt)
                 add_subdirectory("${HC32_PORTABLE_ROOT}/Libraries/SEGGER_RTT" "${CMAKE_CURRENT_BINARY_DIR}/${prefix}hc32_segger_rtt" EXCLUDE_FROM_ALL)

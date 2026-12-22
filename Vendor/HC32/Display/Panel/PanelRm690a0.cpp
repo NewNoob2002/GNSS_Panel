@@ -82,7 +82,7 @@ PanelRm690a0::init() {
     // Adafruit_ST7789::init(126,294) → setRotation(2)：MADCTL_RGB=0，colstart2/rowstart2=0。
     const uint8_t madctl = 0x00;
     sendCommand(0x36, &madctl, 1);
-    return true;
+    return !spi.stalled();
 }
 
 void
