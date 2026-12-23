@@ -20,6 +20,8 @@ struct panel_display {
     uint16_t draw_buf[PANEL_DRAW_PIXELS]; /* flush 同步完成，第二个绘制缓冲没有收益 */
     uint16_t tx_buf[PANEL_DRAW_PIXELS];   /* 旋转并交换字节后的总线数据 */
     int error;
+    int suspended;       /* 息屏期间为 1：跳过 SPI 写入，仅归还缓冲 */
+    int frame_completed; /* 末块 flush 成功完成时置 1，由会话消费 */
 };
 
 int lv_display_register(struct panel_display* port, struct Rm690a0* screen);

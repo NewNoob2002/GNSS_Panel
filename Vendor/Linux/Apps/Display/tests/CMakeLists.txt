@@ -39,6 +39,16 @@ target_link_libraries(display_runtime_test PRIVATE linux::display_runtime)
 target_compile_options(display_runtime_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME display_runtime COMMAND display_runtime_test)
 
+add_executable(display_session_test display_session_test.cpp)
+target_link_libraries(display_session_test PRIVATE linux::display_runtime)
+target_compile_options(display_session_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+target_link_options(display_session_test PRIVATE
+    -Wl,--wrap=linux_display_open_pins,--wrap=linux_display_close
+    -Wl,--wrap=rm_init,--wrap=rm_write,--wrap=rm_set_brightness,--wrap=rm_sleep,--wrap=rm_wake
+    -Wl,--wrap=clock_gettime,--wrap=__clock_gettime64
+)
+add_test(NAME display_session COMMAND display_session_test)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(linux_button_test linux_button_test.c)
     target_link_libraries(linux_button_test PRIVATE linux::button)

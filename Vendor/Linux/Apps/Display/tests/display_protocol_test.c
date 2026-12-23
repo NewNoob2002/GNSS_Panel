@@ -4,14 +4,30 @@
 #include <string.h>
 #include "lv_display.h"
 
+struct seq_event {
+    int is_delay;
+    unsigned value;
+};
+
 struct mock {
     unsigned calls, fail_at, transfers, releases, reset_count, delay_count, commands;
     unsigned delays[9];
     uint8_t init_commands[12], init_values[12];
+    int trace_seq, brightness_writes;
+    uint8_t last_brightness;
+    unsigned seq_count;
+    struct seq_event seq[16];
     int dc, selected, command, x1, x2, y1, y2, aligned;
     size_t position, max_chunk, limit;
     uint8_t frame[RM_WIDTH * RM_HEIGHT * 2];
 };
+
+static void record_seq(struct mock* m, int is_delay, unsigned value) {
+    if (!m->trace_seq)
+        return;
+    assert(m->seq_count < sizeof(m->seq) / sizeof(m->seq[0]));
+    m->seq[m->seq_count++] = (struct seq_event){is_delay, value};
+}
 
 static int step(struct mock* m) {
     if (++m->calls == m->fail_at) {
@@ -42,6 +58,10 @@ static int delay(void* context, unsigned ms) {
     struct mock* m = context;
     if (step(m) < 0)
         return -1;
+    if (m->trace_seq) {
+        record_seq(m, 1, ms);
+        return 0;
+    }
     assert(m->delay_count < 9);
     m->delays[m->delay_count++] = ms;
     return 0;
@@ -64,6 +84,7 @@ static int transfer(void* context, const uint8_t* data, size_t size, int keep) {
     if (!m->dc) {
         assert(size == 1);
         m->command = data[0];
+        record_seq(m, 0, data[0]);
         if (m->commands < 12)
             m->init_commands[m->commands] = data[0];
         ++m->commands;
@@ -76,6 +97,10 @@ static int transfer(void* context, const uint8_t* data, size_t size, int keep) {
         if (m->commands <= 12) {
             assert(size == 1);
             m->init_values[m->commands - 1] = data[0];
+        } else if (m->command == 0x51) {
+            assert(size == 1 && !keep);
+            m->last_brightness = data[0];
+            ++m->brightness_writes;
         } else if (m->command == 0x2a || m->command == 0x2b) {
             assert(size == 4 && keep);
             int first = data[0] * 256 + data[1], last = data[2] * 256 + data[3];
@@ -128,7 +153,7 @@ int main(void) {
     assert(rm_init(&s) == 0 && s.ready && !m.selected);
     unsigned init_calls = m.calls;
     const uint8_t commands[] = {1, 0xfe, 0x6a, 0xfe, 0xc4, 0x35, 0x51, 0x3a, 0x20, 0x11, 0x29, 0x36};
-    const uint8_t values[] = {0, 1, 0x21, 0, 0x80, 0, 0xff, 5, 0, 0, 0, 0};
+    const uint8_t values[] = {0, 1, 0x21, 0, 0x80, 0, 0, 5, 0, 0, 0, 0};
     const unsigned delays[] = {100, 100, 200, 50, 50, 150, 150, 500, 500};
     assert(!memcmp(commands, m.init_commands, sizeof(commands)));
     assert(!memcmp(values, m.init_values, sizeof(values)));
@@ -178,12 +203,77 @@ int main(void) {
         assert(rm_write(&s, 0, 0, 2, 2, patch, 8) < 0 && m.calls == calls);
     }
 
+    /* Brightness, sleep and wake command sequences, delays, not-ready and failure handling. */
+    s = setup(&m, 4096);
+    assert(rm_set_brightness(&s, 0x5a) < 0 && errno == EIO && m.calls == 0);
+    assert(rm_sleep(&s) < 0 && errno == EIO && m.calls == 0);
+    assert(rm_wake(&s) < 0 && errno == EIO && m.calls == 0);
+
+    assert(rm_init(&s) == 0);
+    m.trace_seq = 1;
+    m.seq_count = 0;
+    calls = m.calls;
+    assert(rm_set_brightness(&s, 0x5a) == 0 && !m.selected && m.brightness_writes == 1 && m.last_brightness == 0x5a);
+    assert(m.seq_count == 1 && !m.seq[0].is_delay && m.seq[0].value == 0x51);
+    unsigned bright_calls = m.calls - calls;
+    for (unsigned i = 1; i <= bright_calls; ++i) {
+        s = setup(&m, 4096);
+        assert(rm_init(&s) == 0);
+        m.fail_at = m.calls + i;
+        assert(rm_set_brightness(&s, 0x33) < 0 && errno == ETIMEDOUT && !s.ready && !m.selected);
+        calls = m.calls;
+        assert(rm_set_brightness(&s, 0x33) < 0 && errno == EIO && m.calls == calls);
+    }
+
+    s = setup(&m, 4096);
+    assert(rm_init(&s) == 0);
+    m.trace_seq = 1;
+    m.seq_count = 0;
+    calls = m.calls;
+    assert(rm_sleep(&s) == 0 && !m.selected && s.ready);
+    assert(m.seq_count == 3);
+    assert(!m.seq[0].is_delay && m.seq[0].value == 0x28);
+    assert(!m.seq[1].is_delay && m.seq[1].value == 0x10);
+    assert(m.seq[2].is_delay && m.seq[2].value == 120);
+    unsigned sleep_calls = m.calls - calls;
+    for (unsigned i = 1; i <= sleep_calls; ++i) {
+        s = setup(&m, 4096);
+        assert(rm_init(&s) == 0);
+        m.trace_seq = 1;
+        m.fail_at = m.calls + i;
+        assert(rm_sleep(&s) < 0 && errno == ETIMEDOUT && !s.ready && !m.selected);
+        calls = m.calls;
+        assert(rm_sleep(&s) < 0 && errno == EIO && m.calls == calls);
+    }
+
+    s = setup(&m, 4096);
+    assert(rm_init(&s) == 0);
+    m.trace_seq = 1;
+    m.seq_count = 0;
+    calls = m.calls;
+    assert(rm_wake(&s) == 0 && !m.selected && s.ready);
+    assert(m.seq_count == 3);
+    assert(!m.seq[0].is_delay && m.seq[0].value == 0x11);
+    assert(m.seq[1].is_delay && m.seq[1].value == 120);
+    assert(!m.seq[2].is_delay && m.seq[2].value == 0x29);
+    unsigned wake_calls = m.calls - calls;
+    for (unsigned i = 1; i <= wake_calls; ++i) {
+        s = setup(&m, 4096);
+        assert(rm_init(&s) == 0);
+        m.trace_seq = 1;
+        m.fail_at = m.calls + i;
+        assert(rm_wake(&s) < 0 && errno == ETIMEDOUT && !s.ready && !m.selected);
+        calls = m.calls;
+        assert(rm_wake(&s) < 0 && errno == EIO && m.calls == calls);
+    }
+
     s = setup(&m, 4096);
     assert(rm_init(&s) == 0);
     lv_init();
     m.aligned = 1;
     static struct panel_display port;
     assert(lv_display_register(&port, &s) == 0);
+    assert(!port.suspended && !port.frame_completed);
     assert(lv_display_get_horizontal_resolution(port.display) == 294
            && lv_display_get_vertical_resolution(port.display) == 126);
     lv_area_t area = {1, 3, 292, 124};
@@ -191,7 +281,7 @@ int main(void) {
     assert(area.x1 == 0 && area.y1 == 2 && area.x2 == 293 && area.y2 == 125);
     lv_display_pattern();
     lv_refr_now(port.display);
-    assert(!port.error && !m.selected);
+    assert(!port.error && !m.selected && port.frame_completed);
     for (int y = 0; y < RM_HEIGHT; ++y)
         assert(pixel(&m, 0, y) == 0xffe0 && pixel(&m, 125, y) == 0xffe0);
     for (int x = 0; x < RM_WIDTH; ++x)
@@ -217,11 +307,20 @@ int main(void) {
             assert(pixel(&m, x, y) == expected);
         }
     }
+    /* Suspended flush must skip SPI while still calling lv_display_flush_ready. */
+    port.frame_completed = 0;
+    port.suspended = 1;
+    calls = m.calls;
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(port.display);
+    assert(m.calls == calls && !port.frame_completed && !port.error);
+    port.suspended = 0;
+
     /* Flush error must release LVGL ownership instead of deadlocking the renderer. */
     m.fail_at = m.calls + 1;
     lv_obj_invalidate(lv_screen_active());
     lv_refr_now(port.display);
-    assert(port.error == ETIMEDOUT && !m.selected);
+    assert(port.error == ETIMEDOUT && !m.selected && !port.frame_completed);
     lv_display_delete(port.display);
     assert(lv_mem_test() == LV_RESULT_OK);
     puts("P3 protocol, segmentation, fault injection and LVGL rotation checks passed");

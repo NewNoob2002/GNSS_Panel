@@ -28,12 +28,16 @@ rotate_90(const uint16_t* src, int w, int h, uint16_t* dst) {
 static void
 flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     struct panel_display* port = lv_display_get_user_data(display);
-    int w = lv_area_get_width(area), h = lv_area_get_height(area);
-    rotate_90((const uint16_t*)pixels, w, h, port->tx_buf);
-    if (!port->error
-        && rm_write(port->screen, area->y1, RM_HEIGHT - 1 - area->x2, h, w, port->tx_buf, (size_t)w * (size_t)h * 2)
-               < 0) {
-        port->error = errno;
+    if (!port->suspended && !port->error) {
+        int w = lv_area_get_width(area), h = lv_area_get_height(area);
+        rotate_90((const uint16_t*)pixels, w, h, port->tx_buf);
+        if (rm_write(port->screen, area->y1, RM_HEIGHT - 1 - area->x2, h, w, port->tx_buf, (size_t)w * (size_t)h * 2)
+            < 0) {
+            port->error = errno;
+        } else if (lv_display_flush_is_last(display)) {
+            /* 在 flush_ready 前读取末块标记，避免 LVGL 归还缓冲后清除该状态。 */
+            port->frame_completed = 1;
+        }
     }
     lv_display_flush_ready(display);
 }
@@ -42,6 +46,8 @@ int
 lv_display_register(struct panel_display* port, struct Rm690a0* screen) {
     port->screen = screen;
     port->error = 0;
+    port->suspended = 0;
+    port->frame_completed = 0;
     port->display = lv_display_create(RM_HEIGHT, RM_WIDTH);
     if (!port->display) {
         errno = ENOMEM;
