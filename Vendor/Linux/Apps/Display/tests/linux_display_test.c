@@ -126,33 +126,12 @@ static void closed(void) {
     assert(!opened[0] && !opened[1] && !opened[2] && !opened[3]);
 }
 
-static void test_pin_parser(void) {
-    struct linux_gpio_pin pin;
-    assert(linux_display_parse_pin("GPIO0_C5", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip0") && pin.offset == 21);
-    assert(linux_display_parse_pin("gpio1_c6", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip1") && pin.offset == 22);
-    assert(linux_display_parse_pin("GPIO2_A0", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip2") && pin.offset == 0);
-    assert(linux_display_parse_pin("GPIO4_D7", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip4") && pin.offset == 31);
-    assert(linux_display_parse_pin("/dev/gpiochip0:20", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip0")
-           && pin.offset == 20);
-    assert(linux_display_parse_pin("1:22", &pin) == 0 && !strcmp(pin.chip, "/dev/gpiochip1") && pin.offset == 22);
-    assert(linux_display_parse_pin("gpioA:5", &pin) == 0 && !strcmp(pin.chip, "gpioA") && pin.offset == 5);
-    assert(linux_display_parse_pin("", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("GPIO0_E0", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("GPIO0_C8", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("GPIO0_C5extra", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("0:", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin(":1", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("0:256", &pin) < 0 && errno == EINVAL);
-    assert(linux_display_parse_pin("foo", &pin) < 0 && errno == EINVAL);
-}
-
 static int open_display(struct linux_display* io, struct Rm690a0* screen, uint32_t speed, size_t chunk) {
     const struct linux_gpio_pin dc_pin = {"gpio", 21}, reset_pin = {"gpio", 20};
     return linux_display_open_pins(io, screen, "spi", &dc_pin, &reset_pin, speed, chunk);
 }
 
 int main(void) {
-    test_pin_parser();
     struct linux_display io;
     struct Rm690a0 screen;
     assert(open_display(&io, &screen, 0, 4096) < 0);
@@ -196,8 +175,8 @@ int main(void) {
     /* Cross-bank independent DC / RESET pin configuration and duplicate-pin rejection. */
     fail_at = 0;
     struct linux_gpio_pin dc_pin, reset_pin;
-    assert(linux_display_parse_pin("gpio1:22", &dc_pin) == 0);
-    assert(linux_display_parse_pin("gpio0:20", &reset_pin) == 0);
+    assert(linux_gpio_parse_pin("gpio1:22", &dc_pin) == 0);
+    assert(linux_gpio_parse_pin("gpio0:20", &reset_pin) == 0);
     assert(linux_display_open_pins(&io, &screen, "spi", &dc_pin, &dc_pin, 1000000, 4096) < 0 && errno == EINVAL);
     expected_dc_offset = 22;
     expected_reset_offset = 20;

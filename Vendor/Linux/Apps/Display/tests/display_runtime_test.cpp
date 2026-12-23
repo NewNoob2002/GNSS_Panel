@@ -13,6 +13,7 @@
 
 using display::CommandLine;
 using display::EventWaiter;
+using display::KeyConfig;
 using display::Options;
 using display::ParseResult;
 
@@ -44,22 +45,25 @@ test_options() {
     assert(parse(CommandLine::App, options, {}) == ParseResult::Ok);
     assert(std::strcmp(options.board, "sample") == 0 && std::strcmp(options.spi, "/dev/spidev0.0") == 0);
     assert(is_pin(options.dc, "/dev/gpiochip0", 20) && is_pin(options.reset, "/dev/gpiochip0", 21));
-    assert(options.speed_hz == 47000000 && options.chunk == 4096 && !options.input && !options.page);
+    assert(options.speed_hz == 47000000 && options.chunk == 4096 && !options.page);
+    assert(options.input.source == KeyConfig::Source::None);
 
     assert(parse(CommandLine::App, options, {"--board", "atk"}) == ParseResult::Ok);
     assert(is_pin(options.dc, "/dev/gpiochip0", 21) && is_pin(options.reset, "/dev/gpiochip0", 20));
-    assert(options.speed_hz == 32000000 && std::strcmp(options.input, "/dev/input/event0") == 0);
+    assert(options.speed_hz == 32000000 && options.input.source == KeyConfig::Source::Evdev);
+    assert(std::strcmp(options.input.spec, "/dev/input/event0") == 0);
 
     // 覆盖项与 --board 的先后无关。
     assert(parse(CommandLine::App, options,
                  {"--speed=16000000", "--dc", "GPIO1_A2", "--board", "atk", "--chunk", "2048", "--input", "none",
                   "--page", "Pages/SystemDash", "--spi", "/dev/spidev1.0"})
            == ParseResult::Ok);
-    assert(options.speed_hz == 16000000 && options.chunk == 2048 && !options.input);
+    assert(options.speed_hz == 16000000 && options.chunk == 2048 && options.input.source == KeyConfig::Source::None);
     assert(is_pin(options.dc, "/dev/gpiochip1", 2) && is_pin(options.reset, "/dev/gpiochip0", 20));
     assert(std::strcmp(options.page, "Pages/SystemDash") == 0 && std::strcmp(options.spi, "/dev/spidev1.0") == 0);
 
-    assert(parse(CommandLine::DisplayOnly, options, {"--board", "atk"}) == ParseResult::Ok && !options.input);
+    assert(parse(CommandLine::DisplayOnly, options, {"--board", "atk"}) == ParseResult::Ok);
+    assert(options.input.source == KeyConfig::Source::None);
     assert(parse(CommandLine::App, options, {"--help"}) == ParseResult::Help);
 
     assert(invalid({"--board", "x"}) && invalid({"--unknown"}) && invalid({"--speed"}));

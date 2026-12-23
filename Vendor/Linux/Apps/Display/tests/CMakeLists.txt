@@ -29,6 +29,11 @@ target_link_options(linux_display_test PRIVATE
 )
 add_test(NAME linux_display COMMAND linux_display_test)
 
+add_executable(linux_gpio_test linux_gpio_test.c)
+target_link_libraries(linux_gpio_test PRIVATE linux::gpio)
+target_compile_options(linux_gpio_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME linux_gpio COMMAND linux_gpio_test)
+
 add_executable(display_runtime_test display_runtime_test.cpp)
 target_link_libraries(display_runtime_test PRIVATE linux::display_runtime)
 target_compile_options(display_runtime_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
