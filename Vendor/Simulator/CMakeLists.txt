@@ -45,6 +45,7 @@ add_subdirectory(${REPO_ROOT}/App shared-app)
 add_subdirectory(${REPO_ROOT}/Vendor/HostLog host_log)
 
 if(SIM_BACKEND STREQUAL "Demo")
+    add_subdirectory(${REPO_ROOT}/Vendor/Linux/Apps/Display/Backends/Business panel_service)
     add_subdirectory(${REPO_ROOT}/Vendor/Linux/Apps/Display/Backends/Demo demo_backend)
     set(SIM_BACKEND_LIBS linux::demo_backend)
 else()

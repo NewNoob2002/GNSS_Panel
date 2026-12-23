@@ -15,6 +15,11 @@ target_link_libraries(hal_devices_test PRIVATE linux::demo_backend app::hal_test
 target_compile_options(hal_devices_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME hal_devices COMMAND hal_devices_test)
 
+add_executable(panel_service_test panel_service_test.cpp)
+target_link_libraries(panel_service_test PRIVATE linux::demo_backend linux::panel_service)
+target_compile_options(panel_service_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME panel_service COMMAND panel_service_test)
+
 add_executable(display_protocol_test display_protocol_test.c)
 target_link_libraries(display_protocol_test PRIVATE linux::display)
 target_compile_options(display_protocol_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
