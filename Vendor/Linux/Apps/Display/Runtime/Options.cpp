@@ -21,7 +21,7 @@ struct BoardProfile {
 
 // 接线与已验证速率见 Vendor/Linux/board/rk3506j/HARDWARE.md；首项为默认板型。
 constexpr BoardProfile kBoards[] = {
-    {"sample", "RK3506 打样板，FPC 直连", "/dev/spidev0.0", "GPIO0_C4", "GPIO0_C5", 47000000, "none"},
+    {"sample", "RK3506 打样板，FPC 直连", "/dev/spidev0.0", "GPIO0_C4", "GPIO0_C5", 47000000, "gpio:GPIO1_C6,GPIO1_C7"},
     {"atk", "正点原子评估板，飞线", "/dev/spidev0.0", "GPIO0_C5", "GPIO0_C4", 32000000, "/dev/input/event0"},
 };
 constexpr uint32_t kMaxChunk = 32768;
@@ -52,8 +52,9 @@ usage(const char* program, CommandLine kind) {
                 "  --chunk BYTES  单次传输字节数，4 到 %u 的偶数（默认 4096）\n",
                 kMaxChunk);
     if (kind == CommandLine::App) {
-        std::printf("  --input DEV    evdev 按键设备，none 表示只显示\n"
-                    "  --page PATH    直接打开页面（如 Pages/SystemDash），须与无按键模式同用\n");
+        std::printf("  --input SRC    按键来源：evdev 设备路径、gpio:POWER,FUNCTION[,high|low]\n"
+                    "                 （默认按下为高），none 表示不使用按键\n"
+                    "  --page PATH    直接打开页面（如 Pages/SystemDash），不使用按键\n");
     }
 }
 
@@ -133,6 +134,7 @@ parse_options(int argc, char** argv, CommandLine kind, Options& options) {
         options.input = KeyConfig{};
     }
 
+    bool input_given = false;
     optind = 0;
     opterr = 1;
     int index = 0;
@@ -149,14 +151,19 @@ parse_options(int argc, char** argv, CommandLine kind, Options& options) {
             std::fprintf(stderr, "%s: --%s 的值无效: %s\n", argv[0], kLongOptions[index].name, optarg);
             return ParseResult::Invalid;
         }
+        input_given = input_given || code == kInput;
     }
     if (optind < argc) {
         std::fprintf(stderr, "%s: 多余的参数 %s，用 --help 查看用法\n", argv[0], argv[optind]);
         return ParseResult::Invalid;
     }
-    if (options.page && options.input.source != KeyConfig::Source::None) {
-        std::fprintf(stderr, "%s: --page 须与 --input none 同用\n", argv[0]);
-        return ParseResult::Invalid;
+    if (options.page) {
+        // 预设按键自动停用；明确指定的按键与 --page 矛盾，报错而不是忽略。
+        if (input_given && options.input.source != KeyConfig::Source::None) {
+            std::fprintf(stderr, "%s: --page 不能与按键来源同用\n", argv[0]);
+            return ParseResult::Invalid;
+        }
+        options.input = KeyConfig{};
     }
     return ParseResult::Ok;
 }

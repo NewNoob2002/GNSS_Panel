@@ -12,7 +12,7 @@ int
 main(int argc, char** argv) {
     display::KeyConfig config;
     if (argc != 2 || !display::parse_key_config(argv[1], config) || config.source == display::KeyConfig::Source::None) {
-        std::fprintf(stderr, "用法: %s /dev/input/eventN\n", argv[0]);
+        std::fprintf(stderr, "用法: %s /dev/input/eventN | gpio:POWER,FUNCTION[,high|low]\n", argv[0]);
         return 2;
     }
     EventWaiter waiter;

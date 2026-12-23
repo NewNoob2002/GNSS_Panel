@@ -41,12 +41,13 @@ is_pin(const linux_gpio_pin& pin, const char* chip, uint32_t offset) {
 static void
 test_options() {
     Options options;
-    // 默认即打样板：DC/RST 与评估板相反，没有按键设备。
+    // 默认即打样板：DC/RST 与评估板相反，按键直连 GPIO1_C6/C7，按下为高。
     assert(parse(CommandLine::App, options, {}) == ParseResult::Ok);
     assert(std::strcmp(options.board, "sample") == 0 && std::strcmp(options.spi, "/dev/spidev0.0") == 0);
     assert(is_pin(options.dc, "/dev/gpiochip0", 20) && is_pin(options.reset, "/dev/gpiochip0", 21));
     assert(options.speed_hz == 47000000 && options.chunk == 4096 && !options.page);
-    assert(options.input.source == KeyConfig::Source::None);
+    assert(options.input.source == KeyConfig::Source::Gpio && !options.input.active_low);
+    assert(is_pin(options.input.power, "/dev/gpiochip1", 22) && is_pin(options.input.function, "/dev/gpiochip1", 23));
 
     assert(parse(CommandLine::App, options, {"--board", "atk"}) == ParseResult::Ok);
     assert(is_pin(options.dc, "/dev/gpiochip0", 21) && is_pin(options.reset, "/dev/gpiochip0", 20));
@@ -64,6 +65,15 @@ test_options() {
 
     assert(parse(CommandLine::DisplayOnly, options, {"--board", "atk"}) == ParseResult::Ok);
     assert(options.input.source == KeyConfig::Source::None);
+    // 按键来源可在任一板型上互换；--page 停用预设按键，但不接受明确指定的按键。
+    assert(parse(CommandLine::App, options, {"--input", "/dev/input/event2"}) == ParseResult::Ok);
+    assert(options.input.source == KeyConfig::Source::Evdev);
+    assert(parse(CommandLine::App, options, {"--board", "atk", "--input", "gpio:1:3,1:4,low"}) == ParseResult::Ok);
+    assert(options.input.source == KeyConfig::Source::Gpio && options.input.active_low);
+    for (const char* board : {"sample", "atk"}) {
+        assert(parse(CommandLine::App, options, {"--board", board, "--page", "Pages/SystemDash"}) == ParseResult::Ok);
+        assert(options.input.source == KeyConfig::Source::None);
+    }
     assert(parse(CommandLine::App, options, {"--help"}) == ParseResult::Help);
 
     assert(invalid({"--board", "x"}) && invalid({"--unknown"}) && invalid({"--speed"}));
@@ -75,7 +85,11 @@ test_options() {
         assert(invalid({"--chunk", chunk}));
     }
     assert(invalid({"--dc", "GPIO0_E1"}) && invalid({"--rst", ""}) && invalid({"--spi", ""}));
-    assert(invalid({"--board", "atk", "--page", "Pages/SystemDash"}));
+    assert(invalid({"--input", "/dev/input/event0", "--page", "Pages/SystemDash"}));
+    for (const char* input : {"", "gpio:", "gpio:GPIO1_C6", "gpio:GPIO1_C6,GPIO1_C6", "gpio:GPIO0_C6,GPIO1_C7",
+                              "gpio:GPIO1_C6,GPIO1_C7,", "gpio:GPIO1_C6,GPIO1_C7,up", "gpio:GPIO1_C6,GPIO1_C7,low,x"}) {
+        assert(invalid({"--input", input}));
+    }
     assert(invalid({"--input", "none"}, CommandLine::DisplayOnly));
     assert(invalid({"--page", "Pages/SystemDash"}, CommandLine::DisplayOnly));
 }
