@@ -51,14 +51,13 @@ else()
     target_compile_options(display_test PRIVATE -Wall -Wextra -Werror)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(display_app main.cpp KeyInput.cpp)
+        add_executable(display_app main.cpp)
         add_executable(linux::app ALIAS display_app)
-        target_link_libraries(display_app PRIVATE linux::demo_backend linux::display_runtime linux::button host::log)
+        target_link_libraries(display_app PRIVATE linux::demo_backend linux::display_runtime host::log)
         target_compile_options(display_app PRIVATE -Wall -Wextra -Werror)
 
-        add_executable(button_probe Diagnostics/button_probe.c)
-        target_link_libraries(button_probe PRIVATE linux::button)
-        target_compile_definitions(button_probe PRIVATE _POSIX_C_SOURCE=200809L)
+        add_executable(button_probe Diagnostics/button_probe.cpp)
+        target_link_libraries(button_probe PRIVATE linux::display_runtime)
         target_compile_options(button_probe PRIVATE -Wall -Wextra -Werror)
     endif()
 

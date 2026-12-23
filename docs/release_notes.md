@@ -38,11 +38,13 @@
 ### RK3506 显示应用
 
 - **命令行改变**：位置参数改为选项，打样板直接运行 `display_app`，评估板用 `--board atk`，`--display-only` 改为 `--input none`，见[显示应用](../Vendor/Linux/docs/DISPLAY.md#运行)。
+- 支持直接读 GPIO 按键：`--input gpio:POWER,FUNCTION[,high|low]`。打样板默认使用 GPIO1_C6/C7（按下为高），evdev 用法不变。`button_probe` 同样支持两种来源。
+- **命令行改变**：`--page` 自动停用预设按键，不再要求同时写 `--input none`。
 - SPI 改为 47 MHz、绘制缓冲改为整屏、主循环按 LVGL 到期时间等待；打样板上动画页面每秒推送量提高 13%～25%。
 
 ### 验证
 
-- X1Pro：Release 上板，画面、按键、故障复位与主控通信恢复正常。RK3506 打样板：九页中的六页、连续启动退出与 benchmark 正常，按键因没有输入设备未验证。X1、XBase 未上板。
+- X1Pro：Release 上板，画面、按键、故障复位与主控通信恢复正常。RK3506 打样板：九页中的六页、连续启动退出与 benchmark 正常，按键当时没有输入设备；之后加入的 GPIO 按键已在打样板上由用户确认操作正常（2026-12-23）。X1、XBase 未上板。
 
 ### 屏幕 SPI 驱动强度
 

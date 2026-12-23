@@ -29,6 +29,11 @@ target_link_options(linux_display_test PRIVATE
 )
 add_test(NAME linux_display COMMAND linux_display_test)
 
+add_executable(linux_gpio_test linux_gpio_test.c)
+target_link_libraries(linux_gpio_test PRIVATE linux::gpio)
+target_compile_options(linux_gpio_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME linux_gpio COMMAND linux_gpio_test)
+
 add_executable(display_runtime_test display_runtime_test.cpp)
 target_link_libraries(display_runtime_test PRIVATE linux::display_runtime)
 target_compile_options(display_runtime_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
@@ -39,4 +44,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(linux_button_test PRIVATE linux::button)
     target_compile_options(linux_button_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     add_test(NAME linux_button COMMAND linux_button_test)
+
+    add_executable(key_input_test key_input_test.cpp)
+    target_link_libraries(key_input_test PRIVATE linux::display_runtime)
+    target_compile_options(key_input_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    target_link_options(key_input_test PRIVATE
+        -Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=__ioctl_time64)
+    add_test(NAME key_input COMMAND key_input_test)
 endif()

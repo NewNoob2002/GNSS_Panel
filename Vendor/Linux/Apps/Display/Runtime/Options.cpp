@@ -16,12 +16,12 @@ struct BoardProfile {
     const char* dc;
     const char* reset;
     uint32_t speed_hz;
-    const char* input;
+    const char* input; // 写法同 --input
 };
 
 // 接线与已验证速率见 Vendor/Linux/board/rk3506j/HARDWARE.md；首项为默认板型。
 constexpr BoardProfile kBoards[] = {
-    {"sample", "RK3506 打样板，FPC 直连", "/dev/spidev0.0", "GPIO0_C4", "GPIO0_C5", 47000000, nullptr},
+    {"sample", "RK3506 打样板，FPC 直连", "/dev/spidev0.0", "GPIO0_C4", "GPIO0_C5", 47000000, "gpio:GPIO1_C6,GPIO1_C7"},
     {"atk", "正点原子评估板，飞线", "/dev/spidev0.0", "GPIO0_C5", "GPIO0_C4", 32000000, "/dev/input/event0"},
 };
 constexpr uint32_t kMaxChunk = 32768;
@@ -43,7 +43,7 @@ usage(const char* program, CommandLine kind) {
                 program, kBoards[0].name);
     for (const BoardProfile& board : kBoards) {
         std::printf("                   %-7s %s：%s DC=%s RST=%s %u Hz 按键 %s\n", board.name, board.description,
-                    board.spi, board.dc, board.reset, board.speed_hz, board.input ? board.input : "无");
+                    board.spi, board.dc, board.reset, board.speed_hz, board.input);
     }
     std::printf("  --spi DEV      spidev 设备\n"
                 "  --dc PIN       DC 引脚：GPIO0_C5、/dev/gpiochip0:21 或 0:21\n"
@@ -52,8 +52,9 @@ usage(const char* program, CommandLine kind) {
                 "  --chunk BYTES  单次传输字节数，4 到 %u 的偶数（默认 4096）\n",
                 kMaxChunk);
     if (kind == CommandLine::App) {
-        std::printf("  --input DEV    evdev 按键设备，none 表示只显示\n"
-                    "  --page PATH    直接打开页面（如 Pages/SystemDash），须与无按键模式同用\n");
+        std::printf("  --input SRC    按键来源：evdev 设备路径、gpio:POWER,FUNCTION[,high|low]\n"
+                    "                 （默认按下为高），none 表示不使用按键\n"
+                    "  --page PATH    直接打开页面（如 Pages/SystemDash），不使用按键\n");
     }
 }
 
@@ -77,9 +78,8 @@ apply_board(const char* name, Options& options) {
             options.board = board.name;
             options.spi = board.spi;
             options.speed_hz = board.speed_hz;
-            options.input = board.input;
-            return linux_display_parse_pin(board.dc, &options.dc) == 0
-                   && linux_display_parse_pin(board.reset, &options.reset) == 0;
+            return parse_key_config(board.input, options.input) && linux_gpio_parse_pin(board.dc, &options.dc) == 0
+                   && linux_gpio_parse_pin(board.reset, &options.reset) == 0;
         }
     }
     return false;
@@ -90,12 +90,12 @@ apply_option(int code, const char* value, Options& options) {
     switch (code) {
         case kBoard: return true; // 已在第一遍处理
         case kSpi: options.spi = value; return value[0] != '\0';
-        case kDc: return linux_display_parse_pin(value, &options.dc) == 0;
-        case kRst: return linux_display_parse_pin(value, &options.reset) == 0;
+        case kDc: return linux_gpio_parse_pin(value, &options.dc) == 0;
+        case kRst: return linux_gpio_parse_pin(value, &options.reset) == 0;
         case kSpeed: return parse_number(value, UINT32_MAX, options.speed_hz);
         case kChunk:
             return parse_number(value, kMaxChunk, options.chunk) && options.chunk >= 4 && options.chunk % 2 == 0;
-        case kInput: options.input = std::strcmp(value, "none") == 0 ? nullptr : value; return value[0] != '\0';
+        case kInput: return parse_key_config(value, options.input);
         case kPage: options.page = value; return value[0] != '\0';
         default: return false;
     }
@@ -131,9 +131,10 @@ parse_options(int argc, char** argv, CommandLine kind, Options& options) {
         return ParseResult::Invalid;
     }
     if (kind == CommandLine::DisplayOnly) {
-        options.input = nullptr;
+        options.input = KeyConfig{};
     }
 
+    bool input_given = false;
     optind = 0;
     opterr = 1;
     int index = 0;
@@ -150,14 +151,19 @@ parse_options(int argc, char** argv, CommandLine kind, Options& options) {
             std::fprintf(stderr, "%s: --%s 的值无效: %s\n", argv[0], kLongOptions[index].name, optarg);
             return ParseResult::Invalid;
         }
+        input_given = input_given || code == kInput;
     }
     if (optind < argc) {
         std::fprintf(stderr, "%s: 多余的参数 %s，用 --help 查看用法\n", argv[0], argv[optind]);
         return ParseResult::Invalid;
     }
-    if (options.page && options.input) {
-        std::fprintf(stderr, "%s: --page 须与 --input none 同用\n", argv[0]);
-        return ParseResult::Invalid;
+    if (options.page) {
+        // 预设按键自动停用；明确指定的按键与 --page 矛盾，报错而不是忽略。
+        if (input_given && options.input.source != KeyConfig::Source::None) {
+            std::fprintf(stderr, "%s: --page 不能与按键来源同用\n", argv[0]);
+            return ParseResult::Invalid;
+        }
+        options.input = KeyConfig{};
     }
     return ParseResult::Ok;
 }

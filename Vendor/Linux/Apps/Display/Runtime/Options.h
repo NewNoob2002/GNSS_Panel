@@ -1,7 +1,8 @@
 #pragma once
 #include <cstdint>
 
-#include "linux_display.h"
+#include "KeyInput.h"
+#include "linux_gpio.h"
 
 namespace display {
 
@@ -12,9 +13,9 @@ struct Options {
     linux_gpio_pin dc{};
     linux_gpio_pin reset{};
     uint32_t speed_hz = 0;
-    uint32_t chunk = 4096;       // 单次 spidev 传输上限，与内核默认 spidev.bufsiz 一致
-    const char* input = nullptr; // evdev 设备；nullptr 表示不使用按键
-    const char* page = nullptr;  // 启动后直接打开并停留的页面，仅用于显示检查
+    uint32_t chunk = 4096;      // 单次 spidev 传输上限，与内核默认 spidev.bufsiz 一致
+    KeyConfig input{};          // 按键来源
+    const char* page = nullptr; // 启动后直接打开并停留的页面，仅用于显示检查；此时不使用按键
 };
 
 enum class ParseResult { Ok, Help, Invalid };

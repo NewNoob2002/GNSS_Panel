@@ -26,7 +26,16 @@
 
 - `vdd-arm` 仍为 `pwm-regulator`，PWM 关闭后报 `Failed to get PWM` 并延迟探测，cpufreq 不可用、CPU 停在 1.2 GHz。需改为 `regulator-fixed`，电压填实际 DCDC 输出，且不低于 OPP 表最低 0.90 V。
 - 多余的 `spidev@1` 节点仍在，可删除。
-- 板上无 `/dev/input` 输入设备，按键需另配 gpio-keys / adc-keys 后才能验收。
+- 板上无 `/dev/input` 输入设备；按键改为由应用直接读 GPIO，见下。
+
+**按键接线**（主板与前板原理图；有效电平由用户用程序读取确认）：
+
+| 网络 | RK 引脚 / 球位 | gpiochip1 offset | 按下时 | 应用按键 |
+| --- | --- | --- | --- | --- |
+| PB_PWR_IN | GPIO1_C6 / E3 | 22 | 高 | Power |
+| PB_FN_IN | GPIO1_C7 / E2 | 23 | 高 | Function |
+
+两脚在主板各有 10K 上拉到 1.8 V。前板上按键按下接地，到 RK3506 为高，据此推断主板中间有反相电路，未见该部分原理图。2026-12-23 在打样板上申请两脚成功，松开时均为低、10 s 内无误触发，用户确认按键操作正常。
 
 **显示验收**（`/dev/spidev0.0`，mode 3，DC=GPIO0_C4，RST=GPIO0_C5，目视确认）：
 

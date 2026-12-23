@@ -39,7 +39,7 @@
 
 模拟器 Board 后端与主机测试需要复用 HC32 中可在主机编译的部分，包括 `State`、电源策略（`HAL_Power.cpp`、`PowerPolicy.h`）和 `AppPlatform` 设备对象。这些部分在 `Vendor/HC32/cmake/portable.cmake` 中定义成目标：`hc32::state`、`hc32::power_policy`、`hc32::app_platform`。HC32 固件、`Vendor/Simulator`、`tests/` 都 `include()` 这个文件并链接上述目标，不再各自按路径编译 HC32 源文件。硬件相关部分由各端用自己的实现或 fake 替换，替换方式是链接不同的 INTERFACE/OBJECT 目标，不靠调整 include 路径顺序来覆盖。
 
-Linux 平台只有 RK3506 屏幕应用 `Vendor/Linux/Apps/Display/`：`Panel/`、`Platform/`、`Runtime/`（三个屏幕程序共用的命令行、显示会话与事件等待）、`Backends/Demo/` 属于 L4；入口、诊断、benchmark 和测试属于 L5。SDL Demo 继续链接此处的 `linux::demo_backend`，共享应用的界面测试在 `App/tests/ui`，由 `tests/CMakeLists.txt` 传入演示后端后注册（`app_add_ui_tests(linux::demo_backend)`），`Apps/Display/tests` 只留本平台的测试；HC32 主机回归用同一份 `app_add_page_manager_test` 复用页面管理测试。
+Linux 平台只有 RK3506 屏幕应用 `Vendor/Linux/Apps/Display/`：`Panel/`、`Platform/`、`Runtime/`（三个屏幕程序共用的命令行、显示会话、按键输入与事件等待）、`Backends/Demo/` 属于 L4；入口、诊断、benchmark 和测试属于 L5。SDL Demo 继续链接此处的 `linux::demo_backend`，共享应用的界面测试在 `App/tests/ui`，由 `tests/CMakeLists.txt` 传入演示后端后注册（`app_add_ui_tests(linux::demo_backend)`），`Apps/Display/tests` 只留本平台的测试；HC32 主机回归用同一份 `app_add_page_manager_test` 复用页面管理测试。
 
 ## 4. 规则
 
