@@ -50,7 +50,6 @@ struct Handlers {
     int (*work)(void* context, const hal::WorkCommand&) = nullptr;
     int (*recorder)(void* context, const hal::RecorderCommand&) = nullptr;
     int (*wifi)(void* context, const hal::WifiCommand&) = nullptr;
-    int (*brightness)(void* context, uint8_t percent) = nullptr;
     void (*init_info)(void* context, hal::InitInfo&) = nullptr;
     void (*init_poll)(void* context, hal::InitPoll&) = nullptr;
 };
@@ -58,7 +57,15 @@ struct Handlers {
 /** @brief 注册处理函数表；init_info 与 init_poll 不成对时返回 false 且不生效。 */
 bool set_handlers(const Handlers&);
 
-/** @brief 清除全部已发布业务数据与处理函数，恢复演示行为。 */
+/** @brief 清除全部已发布业务数据与处理函数，恢复演示行为；不影响本机亮度输出。 */
 void reset();
+
+/**
+ * @brief 由屏幕所有者（main）登记本机亮度输出，percent 为 20/40/60/80/100；空指针表示只记录亮度。
+ *
+ * 与业务处理函数分开登记，业务替换或清除 Handlers 时亮度设置仍然有效。apply 返回 DeviceObject 错误码，
+ * 非 RES_OK 时亮度状态不变；context 须在登记被替换前持续有效。
+ */
+void set_brightness_output(int (*apply)(void* context, uint8_t percent), void* context);
 
 } // namespace panel

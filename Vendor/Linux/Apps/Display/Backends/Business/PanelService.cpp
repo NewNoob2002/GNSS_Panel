@@ -157,6 +157,9 @@ struct ServiceState {
     DomainSlot<hal::WifiState> wifi;
     DomainSlot<hal::BoardState> board;
     panel::Handlers handlers{};
+    // 归本机屏幕，不随业务的 set_handlers()/reset() 变化。
+    int (*brightness)(void*, uint8_t) = nullptr;
+    void* brightness_context = nullptr;
 };
 
 ServiceState g_state{};
@@ -278,6 +281,12 @@ reset() {
     g_state.handlers = {};
 }
 
+void
+set_brightness_output(int (*apply)(void* context, uint8_t percent), void* context) {
+    g_state.brightness = apply;
+    g_state.brightness_context = context;
+}
+
 namespace detail {
 
 bool
@@ -359,8 +368,8 @@ dispatch_wifi(const hal::WifiCommand& command) {
 
 CommandDispatch
 dispatch_brightness(uint8_t percent) {
-    if (g_state.handlers.brightness) {
-        return {true, g_state.handlers.brightness(g_state.handlers.context, percent)};
+    if (g_state.brightness) {
+        return {true, g_state.brightness(g_state.brightness_context, percent)};
     }
     return {};
 }

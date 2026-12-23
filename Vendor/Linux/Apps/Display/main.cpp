@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "App.h"
+#include "Def/HAL_Board.h"
 #include "DemoStatus.h"
 #include "DisplaySession.h"
 #include "EventWaiter.h"
@@ -12,6 +13,7 @@
 #include "KeyInput.h"
 #include "Log.h"
 #include "Options.h"
+#include "PanelService.h"
 #include "Utils/lv_ext/LvglLog.h"
 
 using display::DisplaySession;
@@ -69,6 +71,17 @@ dispatch_keys(KeyInput& keys, App& app) {
     return true;
 }
 
+/** 系统设置的亮度百分比换成面板值写到屏幕。 */
+int
+apply_brightness(void* context, uint8_t percent) {
+    auto* session = static_cast<DisplaySession*>(context);
+    if (!session->set_brightness(hal::brightness_panel_value(percent))) {
+        (void)fail(session->error());
+        return DeviceObject::RES_UNKNOWN;
+    }
+    return DeviceObject::RES_OK;
+}
+
 /** 运行到收到退出信号；任一设备出错时返回 false。App 在返回前销毁，此时显示仍有效。 */
 bool
 run(DisplaySession& session, KeyInput& keys, EventWaiter& waiter, const char* page) {
@@ -119,7 +132,9 @@ main(int argc, char** argv) {
         APP_LOG_I("Linux", "display ready: board=%s spi=%s dc=%s:%u rst=%s:%u speed=%u chunk=%u input=%s",
                   options.board, options.spi, options.dc.chip, options.dc.offset, options.reset.chip,
                   options.reset.offset, options.speed_hz, options.chunk, options.input.spec);
+        panel::set_brightness_output(apply_brightness, &session);
         ok = run(session, keys, waiter, options.page);
+        panel::set_brightness_output(nullptr, nullptr);
     }
     if (!session.close()) {
         ok = fail(session.error());

@@ -10,7 +10,8 @@
 | `Runtime/` | 三个屏幕程序共用：命令行与板型预设 `Options`、显示会话 `DisplaySession`、按键输入 `KeyInput`（屏蔽来源差别，不依赖 App）、等待退出信号/按键/超时的 `EventWaiter` |
 | `Panel/` | RM690A0 协议与 LVGL 显示端口（软件旋转、字节交换） |
 | `Platform/` | 系统调用封装：spidev 与屏幕 GPIO（字符设备 v1）、evdev 按键、GPIO 按键（字符设备 v2）；引脚写法解析 `linux_gpio` 由屏幕与按键共用 |
-| `Backends/Demo/` | 演示数据源，也供模拟器 Demo 后端与界面测试使用 |
+| `Backends/Business/` | 业务接入接口 `PanelService`：业务数据上屏、屏上操作交给业务 |
+| `Backends/Demo/` | 演示数据源，未接入业务的部分使用；也供模拟器 Demo 后端与界面测试使用 |
 | `Diagnostics/` | `display_test` 测试图、`button_probe` 按键探测、LVGL 基线 |
 | `demo/` | LVGL 官方 benchmark（`-DRK3506_LVGL_DEMO=ON` 时单独构建） |
 | `tests/` | 屏协议、系统调用故障注入、运行时与演示设备测试；页面测试在 `App/tests/ui` |
@@ -73,7 +74,42 @@ cmake --build build/rk3506 -j
 | 工作页协议/信道上按住 V+ | 连续切换 |
 | 待机页按住 V+ 约 2 s | 开机 |
 
-关机、重启等操作目前只演示页面，不影响系统电源。按键接线不确定时，先用 `button_probe` 确认，参数与 `--input` 相同，例如 `button_probe gpio:GPIO1_C6,GPIO1_C7`。
+关机、重启等操作在接入业务处理函数前只演示页面，不影响系统电源。按键接线不确定时，先用 `button_probe` 确认，参数与 `--input` 相同，例如 `button_probe gpio:GPIO1_C6,GPIO1_C7`。
+
+## 亮度与息屏
+
+- 屏幕初始化时亮度为 0，首个完整帧推送后用 300 ms 渐亮（每 16 ms 至多一步，曲线与 HC32 相同）；首帧 1 s 内未完成时直接点亮，避免一直黑屏。
+- 系统设置的五档亮度经 Board 设备写到屏幕，立即生效；只保存在内存，重启后恢复 100%。
+- `DisplaySession::sleep()` / `wake()` 提供息屏与唤醒，唤醒后重绘整屏再渐亮到原亮度。目前没有调用方，也没有自动息屏。
+
+## 业务接入
+
+业务适配层只使用 [PanelService.h](../Apps/Display/Backends/Business/PanelService.h)，不需要改页面。这是进程内接口，与业务进程的通信方式由业务侧确定。
+
+| 方向 | 接口 | 内容 |
+| --- | --- | --- |
+| 数据上屏 | `panel::publish(state)` | Power、Battery、GNSS、Clock、Work、Recorder、WiFi、Board（版本、运行时长、能力） |
+| 屏上操作 | `panel::set_handlers(handlers)` | 开机、关机/重启、工作配置、录制启停、Wi-Fi 开关、启动自检步骤 |
+
+```cpp
+int on_work(void* context, const hal::WorkCommand& command) {
+    return static_cast<Link*>(context)->send(command) ? DeviceObject::RES_OK : DeviceObject::RES_UNKNOWN;
+}
+
+panel::Handlers handlers;
+handlers.context = &link;
+handlers.work = on_work;
+panel::set_handlers(handlers);
+
+// 收到业务数据后，在主循环所在线程调用；校验失败返回 false，屏上保留原值。
+panel::publish(work_state);
+```
+
+- 某一类数据发布过一次后，屏上只显示业务值；没有发布过的仍是演示值。链路中断时应发布 `valid=false`，不会自动过期。
+- 处理函数返回 `RES_OK` 只表示已接受。工作配置、录制和 Wi-Fi 随后显示待确认，直到下一次发布同类数据；周期发布的业务在确认前须自行带上 `pending=true`。
+- 已接入数据但没有处理函数的操作会失败，不会改动演示数据。
+- 所有接口只能在主循环线程调用，不加锁。业务数据来自其他线程或进程时，由适配层在主循环中取出再发布。
+- 界面按固定周期读取（电源 20 ms、电池与 GNSS 200 ms、工作/录制/Wi-Fi 500 ms、版本 1 s），发布更频繁不会更快显示。
 
 ## SPI 约束
 
@@ -87,7 +123,7 @@ cmake --build build/rk3506 -j
 
 ## 未完成与未验证
 
-- 业务数据接口待业务侧确定，当前为演示数据。
+- 进程内业务接口已就绪，与业务进程的通信方式待业务侧确定，目前没有适配层，显示的是演示数据。
 - 评估板的 `atk` 预设未用当前程序上板，其速率可能过高（见[硬件记录](../board/rk3506j/HARDWARE.md#02-spi-速率与-lvgl-参数2026-12-22打样板经-fpc-直连)）。
 - 未打包进 rootfs，没有开机自启。
 - 未用示波器测量 SCLK、CS、DC 波形和屏供电输出。

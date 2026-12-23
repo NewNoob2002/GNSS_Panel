@@ -510,7 +510,7 @@ test_commands_pending_and_sync_publish() {
     handlers.work = on_work;
     handlers.recorder = on_recorder;
     handlers.wifi = on_wifi;
-    handlers.brightness = on_brightness;
+    panel::set_brightness_output(on_brightness, &spy);
     handlers.init_info = on_init_info;
     handlers.init_poll = on_init_poll;
     assert(panel::set_handlers(handlers));
@@ -626,6 +626,11 @@ test_commands_pending_and_sync_publish() {
     assert(spy.brightness_calls == 2 && spy.last_brightness == 60);
     assert(read_state<hal::BoardState>(hal::names::Board).brightness == 60);
 
+    // 业务重新登记处理函数不影响本机亮度输出。
+    assert(panel::set_handlers(handlers));
+    assert(hal::write(device(hal::names::Board), hal::BrightnessCommand{80}) == DeviceObject::RES_OK);
+    assert(spy.brightness_calls == 3 && spy.last_brightness == 80);
+
     // Init 回调路由与不成对校验。
     hal::InitInfo info{};
     info.step = 2;
@@ -655,7 +660,12 @@ test_commands_pending_and_sync_publish() {
 
     // reset 后清除业务数据与处理函数，恢复演示行为。
     panel::reset();
+    // 亮度输出归本机，reset 后仍有效；取消登记后只记录。
+    assert(hal::write(device(hal::names::Board), hal::BrightnessCommand{60}) == DeviceObject::RES_OK);
+    assert(spy.brightness_calls == 4);
+    panel::set_brightness_output(nullptr, nullptr);
     assert(hal::write(device(hal::names::Board), hal::BrightnessCommand{100}) == DeviceObject::RES_OK);
+    assert(spy.brightness_calls == 4 && read_state<hal::BoardState>(hal::names::Board).brightness == 100);
     assert(read_state<hal::GNSSState>(hal::names::GNSS).fix == hal::FixStatus::Single);
     assert(hal::write(device(hal::names::Work), hal::WorkCommand{hal::WorkTarget::Ntrip, 0, 0})
            == DeviceObject::RES_OK);
