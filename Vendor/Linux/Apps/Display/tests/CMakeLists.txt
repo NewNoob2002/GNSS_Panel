@@ -53,6 +53,18 @@ add_test(
 )
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
+    set(PANEL_BRIDGE_TEST_PY "import subprocess, sys; subprocess.check_call([sys.argv[1], '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-DPANEL_BRIDGE_USE_REPO_STUB', '-I', sys.argv[2], '-I', sys.argv[3], '-I', sys.argv[4], sys.argv[5], sys.argv[6], '-lm', '-o', sys.argv[7]]); subprocess.check_call([sys.argv[7]])")
+    add_test(
+        NAME panel_bridge_test
+        COMMAND "${Python3_EXECUTABLE}" -c "${PANEL_BRIDGE_TEST_PY}"
+                "${CMAKE_C_COMPILER}"
+                "${PANEL_LINK_DIR}"
+                "${PANEL_PACKAGE_DIR}"
+                "${PANEL_PACKAGE_DIR}/stub"
+                "${PANEL_PACKAGE_DIR}/panel_bridge.c"
+                "${CMAKE_CURRENT_SOURCE_DIR}/panel_bridge_test.c"
+                "${CMAKE_CURRENT_BINARY_DIR}/panel_bridge_test_bin"
+    )
     set(PANEL_PACKAGE_CHECK_PY "import shutil, subprocess, sys; out=sys.argv[2]; subprocess.check_call([sys.argv[1], sys.argv[3], '--from-build', sys.argv[4], '--no-reconfigure', '--no-tar', '--ar', sys.argv[5], '--out', out]); make=shutil.which('make') or sys.exit('make not found'); subprocess.check_call([make, '-C', out + '/example', 'CC=' + sys.argv[6], 'CXX=' + sys.argv[7], 'clean', 'all'])")
     add_test(
         NAME panel_package_link

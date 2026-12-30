@@ -238,16 +238,27 @@ def write_build_info(out_dir: Path, build_dir: Path, dep_names: list[str], sys_l
     (out_dir / "BUILD_INFO.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def is_gcc_12(cxx: str) -> bool:
+    """检查 C++ 编译器是否为 GCC 12.x（以自动规避 SystemInfosView.cpp 的 stringop-overread 误报）。"""
+    try:
+        out = subprocess.run([cxx, "-dumpversion"], capture_output=True, text=True, check=True).stdout.strip()
+        return out.startswith("12.") or out == "12"
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
 def configure_and_build(build_dir: Path, toolchain_file: str | None, toolchain_prefix: str | None,
                         build_type: str, flags: str | None, jobs: int | None) -> None:
     cmd = ["cmake", "-S", str(LINUX_DIR), "-B", str(build_dir), f"-DCMAKE_BUILD_TYPE={build_type}"]
     if shutil.which("ninja"):
         cmd.extend(["-G", "Ninja"])
+    cxx_probe = None
     if toolchain_file:
         cmd.append(f"-DCMAKE_TOOLCHAIN_FILE={Path(toolchain_file).resolve()}")
     elif toolchain_prefix:
         cc = f"{toolchain_prefix}gcc"
         cxx = f"{toolchain_prefix}g++"
+        cxx_probe = cxx
         cmd.extend([
             "-DCMAKE_SYSTEM_NAME=Linux",
             "-DCMAKE_SYSTEM_PROCESSOR=arm",
@@ -255,11 +266,19 @@ def configure_and_build(build_dir: Path, toolchain_file: str | None, toolchain_p
             f"-DCMAKE_CXX_COMPILER={cxx}",
             f"-DCMAKE_AR={toolchain_prefix}ar",
         ])
-    if flags:
-        cmd.extend([
-            f"-DCMAKE_C_FLAGS={flags}",
-            f"-DCMAKE_CXX_FLAGS={flags}",
-        ])
+    else:
+        cxx_probe = shutil.which("c++") or shutil.which("g++")
+    c_flags = flags or ""
+    cxx_flags = flags or ""
+    # 针对 GCC 12.x（含 12.3/12.4）在 -O3 -Werror 下的 stringop-overread 误报，仅对打包构建生效，不改动 App/。
+    if "stringop-overread" not in cxx_flags and (
+        (cxx_probe and is_gcc_12(cxx_probe)) or toolchain_file is not None
+    ):
+        cxx_flags = f"{cxx_flags} -Wno-stringop-overread".strip()
+    if c_flags:
+        cmd.append(f"-DCMAKE_C_FLAGS={c_flags}")
+    if cxx_flags:
+        cmd.append(f"-DCMAKE_CXX_FLAGS={cxx_flags}")
     run(cmd)
     build_cmd = ["cmake", "--build", str(build_dir), "--target", "panel_link"]
     if jobs:

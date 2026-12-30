@@ -80,9 +80,25 @@ typedef struct tag_NtripServer_Ctrl {
     unsigned char MountPoint[33];
 } NtripServerCtrl;
 
+typedef struct tag_MsgSwitchCtrl_s {
+    unsigned char Enable;
+    unsigned char Type;
+} MsgSwitchPara;
+
+typedef struct tag_DiffDataStreamPara_s {
+    MsgSwitchPara Switch;
+} DiffDSPara;
+
 typedef struct tag_NtripServer {
     NtripServerCtrl CtrlPara;
+    DiffDSPara ServerDSPara;
 } NtripServerConfig;
+
+typedef struct tag_MP2762Para_s {
+    float batt_voltage;
+} MP2762Para;
+
+extern MP2762Para MP2762Info;
 
 enum OPERATE_ENTRY {
     ENTRY_REC1_OP = 27,

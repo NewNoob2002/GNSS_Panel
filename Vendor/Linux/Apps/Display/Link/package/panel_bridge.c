@@ -11,6 +11,7 @@
 
 #include "panel_bridge.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -21,6 +22,8 @@
 #include "survey_bridge_stub.h"
 #else
 #include "sharememory.h"
+/* 全局电源芯片信息（旧 ELF：mp2762.c 定义，batt_voltage 单位 mV）；待业务确认头文件声明 */
+extern MP2762Para MP2762Info;
 #endif
 
 /* ---- 共享内存参数 ID（由旧 ELF 推断，全部需与业务源码核对） ---- */
@@ -45,13 +48,13 @@
 #define SM_CFG_DATACALL     36 /* DataCallConfig, 偏移 348, 101 字节；已确认 ID */
 #define SM_CFG_REC_CONF0    40 /* RecFileConfig RecConf[0], 偏移 608, 624 字节；待业务确认是否固定用 0 号槽 */
 #define SM_CFG_NTRIP_CLIENT 48 /* NtripClientConfig, 偏移 13192, 156 字节；已确认 ID */
-#define SM_CFG_NTRIP_SERVER 50 /* NtripServerConfig, 偏移 13348, 1264 字节；已确认 ID */
+#define SM_CFG_NTRIP_SERVER 50 /* NtripServerConfig, 偏移 13348, 1264 字节（含 ServerDSPara）；id 49 仅含前 156 字节 CtrlPara */
 #define SM_CFG_WLAN         56 /* WlanConfig, 偏移 16348, 152 字节；待业务确认 */
 #define SM_CFG_RADIO        57 /* RadioConfig, 偏移 16500, 1148 字节；已确认 ID */
 
-/* 录制操作号：brief/枚举中 ENTRY_REC1_STATE_OP=42，旧面板代码实际调用 27（ENTRY_REC1_OP）；待业务确认 */
+/* 录制操作号：旧面板反汇编 1ada8 明确调用 ENTRY_REC1_OP (27) */
 #ifndef PANEL_BRIDGE_REC_OP
-#define PANEL_BRIDGE_REC_OP ENTRY_REC1_STATE_OP
+#define PANEL_BRIDGE_REC_OP ENTRY_REC1_OP
 #endif
 
 static uint32_t s_handled_seq[PANEL_REQ_COUNT];
@@ -119,7 +122,9 @@ static void report_battery(void) {
     unsigned char eq = 0;
     signed char temp = 0;
 
-    if (GetMonitorParaFromShareMemory(SM_MON_BATTERY_EQ, &eq) == 0 && eq <= 100U) {
+    /* 待业务确认：业务主循环约 60 轮后才首次读电量，共享内存初值 0 表示未读到，
+     * 读到非 0 之前按无效处理，避免误触发低电量提示；若需支持真实 0% 请由业务提供有效标志。 */
+    if (GetMonitorParaFromShareMemory(SM_MON_BATTERY_EQ, &eq) == 0 && eq > 0U && eq <= 100U) {
         bat.valid = true;
         bat.percent = eq;
     }
@@ -133,8 +138,12 @@ static void report_battery(void) {
     bat.external_power = false;
     bat.charge = 0;
 
-    /* 待业务确认：未见共享内存导出的电池电压与平均电流 getter，先报无效/0 */
-    bat.voltage = 0.0f;
+    /* 旧 ELF 中 MP2762Info.batt_voltage 单位为 mV（日志格式 "Battery voltage: %fmV"）；充放电电流方向未确认，保持无效 */
+    if (isfinite(MP2762Info.batt_voltage) && MP2762Info.batt_voltage > 0.0f) {
+        bat.voltage = MP2762Info.batt_voltage / 1000.0f;
+    } else {
+        bat.voltage = 0.0f;
+    }
     bat.current_valid = false;
     bat.current_ma = 0;
 
@@ -185,12 +194,13 @@ static void report_work_and_ntrip(void) {
         /* 待业务确认：WorkMode 是否为 0 移动站 / 1 基站 */
         work.cfg.base = work_mode != 0U ? 1U : 0U;
         work.cfg.radio_on = radio.sw != 0U ? 1U : 0U;
-        /* 待业务确认：RadioConfig.protocol 是否与 HC32 协议编码 1/2/4/5/9/10/13/16 一致 */
-        work.cfg.radio_protocol = radio.protocol;
-        /* 待业务确认：RadioConfig.channel 是否为 0 自定义 / 1..9 预设信道 */
+        /* 旧代码 1affc/1b000 写入 sw(偏移 8) 与 mode(偏移 10)，未写入 protocol(偏移 11)；
+         * 待业务确认：RadioConfig.mode 编码是否与 HC32 协议编码 1/2/4/5/9/10/13/16 一致。 */
+        work.cfg.radio_protocol = radio.mode;
+        /* 旧代码读取侧(1b75c)读取 channel(偏移 9)，写入侧未改写 channel；待业务确认是否保留上报 */
         work.cfg.radio_channel = radio.channel;
-        /* 待业务确认：旧面板把 NtripServerConfig.CtrlPara.Version 当开关使用，需确认语义 */
-        work.cfg.ntrip_server = server_ok && server.CtrlPara.Version != 0U ? 1U : 0U;
+        /* 旧代码 1af64 写入偏移 156（ServerDSPara.Switch.Enable），不可改写 CtrlPara.Version（偏移 0） */
+        work.cfg.ntrip_server = server_ok && server.ServerDSPara.Switch.Enable != 0U ? 1U : 0U;
     }
 
     if (server_ok) {
@@ -313,10 +323,12 @@ static int apply_work_request(const panel_work_cfg_t *cfg) {
 
     radio.sw = cfg->radio_on ? 1U : 0U;
     if (cfg->radio_on) {
-        radio.protocol = cfg->radio_protocol; /* 待业务确认协议编码映射 */
-        radio.channel = cfg->radio_channel;   /* 待业务确认信道映射 */
+        /* 旧代码 1b000 写 RadioConfig.mode（偏移 10），不写 protocol（偏移 11）；编码待业务确认。
+         * 旧代码未写 channel（偏移 9），此处保持原值，待业务确认是否需要开放信道修改。 */
+        radio.mode = cfg->radio_protocol;
     }
-    server.CtrlPara.Version = cfg->ntrip_server ? 1U : 0U; /* 待业务确认 Version 是否为开关 */
+    /* 旧代码 1af64 写 NtripServerConfig 偏移 156，即 ServerDSPara.Switch.Enable；严禁改动 CtrlPara.Version（偏移 0） */
+    server.ServerDSPara.Switch.Enable = cfg->ntrip_server ? 1U : 0U;
 
     if (SetReceiverConfigParaToShareMemory(SM_CFG_WORK_MODE, &work_mode) != 0 ||
         SetReceiverConfigParaToShareMemory(SM_CFG_RADIO, &radio) != 0 ||
@@ -350,14 +362,13 @@ static int apply_record_request(const panel_record_cfg_t *cfg) {
         }
     }
 
-    SetReceiverRecUsrState(1, cfg->on ? 1U : 0U);
-    unsigned char updated = 1U;
-    (void)SetMonitorParaToShareMemory(SM_MON_DSPARA_UPDATE, &updated);
-
-    /* 待业务确认：旧面板调用 ENTRY_REC1_OP (27)，任务已确认常量为 ENTRY_REC1_STATE_OP (42) */
+    /* 按旧代码 1ada8..1adcc 顺序执行：SetMonitorOperate(27) -> SetReceiverRecUsrState -> SetMonitorPara(19) */
     if (SetMonitorOperate(PANEL_BRIDGE_REC_OP) != 0) {
         return -1;
     }
+    SetReceiverRecUsrState(1, cfg->on ? 1U : 0U);
+    unsigned char updated = 1U;
+    (void)SetMonitorParaToShareMemory(SM_MON_DSPARA_UPDATE, &updated);
     return 0;
 }
 
@@ -400,6 +411,12 @@ static void handle_requests(void) {
             const panel_power_t power = {PANEL_POWER_SHUTTING, PANEL_CAUSE_USER};
             panel_set_power(&power);
             const int rc = SetMonitorOperate(ENTRY_SHUTDOWN_OP);
+            if (rc != 0) {
+                /* 受理失败时恢复为运行态，避免屏幕永久停在 SHUTTING */
+                s_shutting_down = false;
+                const panel_power_t on = {PANEL_POWER_ON, PANEL_CAUSE_USER};
+                panel_set_power(&on);
+            }
             s_handled_seq[PANEL_REQ_POWER] = seq;
             panel_ack(PANEL_REQ_POWER, seq, rc);
             return;
@@ -451,8 +468,16 @@ static void handle_requests(void) {
 /* ---- 对外入口 ---- */
 
 int panel_bridge_start(void) {
-    memset(s_handled_seq, 0, sizeof(s_handled_seq));
+    /* 以当前 PanelStore 中的请求序号为基线，避免 panel_stop() 后重启时重放旧请求 */
+    panel_request_t current;
+    panel_get_request(&current);
+    memcpy(s_handled_seq, current.seq, sizeof(s_handled_seq));
     s_shutting_down = false;
+
+    /* 启动面板线程之前先上报电源与各域状态，避免首屏闪现无数据 */
+    const panel_power_t power = {PANEL_POWER_ON, PANEL_CAUSE_USER};
+    panel_set_power(&power);
+    report_all();
 
     const panel_config_t cfg = {
         .board = NULL,
@@ -461,16 +486,7 @@ int panel_bridge_start(void) {
     };
 
     /* 须在业务完成 GPIO 初始化（sysfs 导出 GPIO54）之后调用 */
-    const int rc = panel_start(&cfg);
-    if (rc != 0) {
-        return rc;
-    }
-
-    /* 尽早上报电源与各域状态，避免启动自检页 5 s 超时提示失败 */
-    const panel_power_t power = {PANEL_POWER_ON, PANEL_CAUSE_USER};
-    panel_set_power(&power);
-    report_all();
-    return 0;
+    return panel_start(&cfg);
 }
 
 void panel_bridge_poll(void) {
