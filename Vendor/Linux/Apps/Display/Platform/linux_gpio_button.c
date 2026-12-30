@@ -20,8 +20,9 @@ void linux_gpio_button_close(struct linux_gpio_button* button) {
 int linux_gpio_button_open(struct linux_gpio_button* button, const struct linux_gpio_pin* power,
                            const struct linux_gpio_pin* function, int active_low) {
     *button = (struct linux_gpio_button){
-        .fd = -1, .power_offset = power->offset, .function_offset = function->offset};
-    if (strcmp(power->chip, function->chip) != 0 || power->offset == function->offset) {
+        .fd = -1, .has_power = power != NULL, .power_offset = power ? power->offset : 0,
+        .function_offset = function->offset};
+    if (power && (strcmp(power->chip, function->chip) != 0 || power->offset == function->offset)) {
         errno = EINVAL;
         return -1;
     }
@@ -31,10 +32,15 @@ int linux_gpio_button_open(struct linux_gpio_button* button, const struct linux_
         return -1;
     button->opened_ms = (unsigned long long)now.tv_sec * 1000ULL + (unsigned long long)now.tv_nsec / 1000000ULL;
 
-    const int chip = open(power->chip, O_RDONLY | O_CLOEXEC);
+    const int chip = open(function->chip, O_RDONLY | O_CLOEXEC);
     if (chip < 0)
         return -1;
-    struct gpio_v2_line_request request = {.offsets = {power->offset, function->offset}, .num_lines = 2};
+    struct gpio_v2_line_request request = {.offsets = {function->offset}, .num_lines = 1};
+    if (power) {
+        request.offsets[0] = power->offset;
+        request.offsets[1] = function->offset;
+        request.num_lines = 2;
+    }
     /* With ACTIVE_LOW the kernel reports logical edges and values: rising always means pressed. */
     request.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING | GPIO_V2_LINE_FLAG_EDGE_FALLING
                            | (active_low ? GPIO_V2_LINE_FLAG_ACTIVE_LOW : 0);
@@ -47,7 +53,7 @@ int linux_gpio_button_open(struct linux_gpio_button* button, const struct linux_
         return -1;
     }
     button->fd = request.fd;
-    struct gpio_v2_line_values values = {.mask = POWER_BIT | FUNCTION_BIT};
+    struct gpio_v2_line_values values = {.mask = power ? POWER_BIT | FUNCTION_BIT : 1u};
     const int flags = fcntl(button->fd, F_GETFL);
     if (flags < 0 || fcntl(button->fd, F_SETFL, flags | O_NONBLOCK) < 0
         || ioctl(button->fd, GPIO_V2_LINE_GET_VALUES_IOCTL, &values) < 0) {
@@ -57,6 +63,8 @@ int linux_gpio_button_open(struct linux_gpio_button* button, const struct linux_
         return -1;
     }
     button->held_at_open = (unsigned)(values.bits & values.mask);
+    if (!power && button->held_at_open)
+        button->held_at_open = FUNCTION_BIT;
     return 0;
 }
 
@@ -80,7 +88,7 @@ int linux_gpio_button_read_timed(struct linux_gpio_button* button, unsigned long
             errno = EIO;
             return -1;
         }
-        const int power = event.offset == button->power_offset;
+        const int power = button->has_power && event.offset == button->power_offset;
         if (!power && event.offset != button->function_offset)
             continue;
         const int pressed = event.id == GPIO_V2_LINE_EVENT_RISING_EDGE;

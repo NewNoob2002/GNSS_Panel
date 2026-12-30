@@ -188,7 +188,9 @@ typedef void (*panel_log_t)(int level, const char* module, const char* message);
 
 typedef struct {
     const char* board; /* 板型预设，NULL 为打样板 sample */
-    const char* input; /* 按键来源，写法同 display_app --input；NULL 用板型预设 */
+    /* 按键来源，写法同 display_app --input，NULL 用板型预设。
+     * sysfs:54,GPIO1_C7 模式要求业务先导出电源键，再调用 panel_start。 */
+    const char* input;
     panel_log_t log;   /* NULL 输出到 stderr */
 } panel_config_t;
 

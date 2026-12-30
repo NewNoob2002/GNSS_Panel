@@ -27,6 +27,7 @@ foreach(name panel_adapter_test panel_thread_test)
 endforeach()
 target_link_libraries(panel_adapter_test PRIVATE app::hal_test_checks)
 target_link_options(panel_thread_test PRIVATE
+    -Wl,--wrap=open,--wrap=open64
     -Wl,--wrap=linux_display_open_pins,--wrap=linux_display_close
     -Wl,--wrap=rm_init,--wrap=rm_write,--wrap=rm_set_brightness
 )

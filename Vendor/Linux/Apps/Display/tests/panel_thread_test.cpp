@@ -6,6 +6,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <getopt.h>
 #include <pthread.h>
 #include <string>
@@ -22,6 +23,7 @@ namespace {
 std::atomic<int> g_writes{0}, g_opens{0}, g_closes{0}, g_open_errno{0}, g_write_errno{0};
 std::atomic<bool> g_fatal{false}, g_signals_blocked{false}, g_demo_seen{false};
 std::atomic<int> g_logs{0};
+std::atomic<bool> g_sysfs_missing_seen{false};
 
 template <class Predicate>
 bool
@@ -45,6 +47,9 @@ on_log(int, const char*, const char* message) {
     if (std::strstr(message, "DEMO")) {
         g_demo_seen = true;
     }
+    if (std::strstr(message, "业务尚未导出该 GPIO")) {
+        g_sysfs_missing_seen = true;
+    }
     if (g_fatal && std::strstr(message, "on=1")) { // 在面板线程中模拟页面的致命错误
         app_fatal("Test", "injected");
     }
@@ -64,6 +69,11 @@ test_start_errors() {
     optind = 7;
     errno = 0;
     assert(panel_start(&unknown) == -1 && errno == EINVAL && optind == 7);
+    const panel_config_t sysfs{nullptr, "sysfs:54,GPIO1_C7", on_log};
+    const int opens = g_opens;
+    errno = 0;
+    assert(panel_start(&sysfs) == -1 && errno == ENOENT);
+    assert(g_sysfs_missing_seen && !panel_running() && g_opens == opens);
     g_open_errno = ENOENT;
     errno = 0;
     assert(panel_start(&kConfig) == -1 && errno == ENOENT);
@@ -174,6 +184,16 @@ test_fatal() {
 } // namespace
 
 extern "C" {
+
+int
+__wrap_open(const char* path, int flags, ...) {
+    assert(std::strcmp(path, "/sys/class/gpio/gpio54/value") == 0);
+    assert(flags == (O_RDONLY | O_CLOEXEC));
+    errno = ENOENT;
+    return -1;
+}
+
+int __wrap_open64(const char*, int, ...) __attribute__((alias("__wrap_open")));
 
 int
 __wrap_linux_display_open_pins(struct linux_display* io, struct Rm690a0*, const char*, const struct linux_gpio_pin*,
