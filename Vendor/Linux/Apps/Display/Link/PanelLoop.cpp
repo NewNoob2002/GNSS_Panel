@@ -24,8 +24,10 @@ using display::KeyInput;
 
 namespace {
 bool
-fail(const char* what) {
-    APP_LOG_E("Linux", "%s: %s", what, std::strerror(errno));
+fail(const char* what, const char* detail = nullptr) {
+    const int error = errno;
+    APP_LOG_E("Linux", "%s: %s", what, detail ? detail : std::strerror(error));
+    errno = error;
     return false;
 }
 
@@ -126,7 +128,8 @@ run_panel(const display::Options& options, EventWaiter& waiter, PanelAdapter* ad
     (void)hal::manager(); // 静态链接时使平台设备先于 App 被取入，业务程序不必关心库的顺序
     KeyInput keys;
     DisplaySession session;
-    bool ok = keys.open(options.input) || fail(options.input.spec); // 先于屏幕打开，设备缺失时不点亮屏幕
+    // 先打开按键，设备缺失时不点亮屏幕。
+    bool ok = keys.open(options.input) || fail(options.input.spec, keys.open_error());
     ok = ok && (session.open(options, app_lvgl_log_init) || fail(session.error()));
     int error = ok ? 0 : errno;
     if (ok) {

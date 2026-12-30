@@ -74,6 +74,14 @@ test_options() {
     assert(options.input.source == KeyConfig::Source::Evdev);
     assert(parse(CommandLine::App, options, {"--board", "atk", "--input", "gpio:1:3,1:4,low"}) == ParseResult::Ok);
     assert(options.input.source == KeyConfig::Source::Gpio && options.input.active_low);
+    assert(parse(CommandLine::App, options, {"--input", "sysfs:54,GPIO1_C7"}) == ParseResult::Ok);
+    assert(options.input.source == KeyConfig::Source::Sysfs && options.input.sysfs_gpio == 54);
+    assert(!options.input.active_low && is_pin(options.input.function, "/dev/gpiochip1", 23));
+    assert(parse(CommandLine::App, options, {"--input=sysfs:0,0:1,low"}) == ParseResult::Ok);
+    assert(options.input.source == KeyConfig::Source::Sysfs && options.input.sysfs_gpio == 0);
+    assert(options.input.active_low && is_pin(options.input.function, "/dev/gpiochip0", 1));
+    assert(parse(CommandLine::App, options, {"--input=sysfs:54,GPIO1_C7,high"}) == ParseResult::Ok);
+    assert(!options.input.active_low);
     for (const char* board : {"sample", "atk"}) {
         assert(parse(CommandLine::App, options, {"--board", board, "--page", "Pages/SystemDash"}) == ParseResult::Ok);
         assert(options.input.source == KeyConfig::Source::None);
@@ -92,6 +100,12 @@ test_options() {
     assert(invalid({"--input", "/dev/input/event0", "--page", "Pages/SystemDash"}));
     for (const char* input : {"", "gpio:", "gpio:GPIO1_C6", "gpio:GPIO1_C6,GPIO1_C6", "gpio:GPIO0_C6,GPIO1_C7",
                               "gpio:GPIO1_C6,GPIO1_C7,", "gpio:GPIO1_C6,GPIO1_C7,up", "gpio:GPIO1_C6,GPIO1_C7,low,x"}) {
+        assert(invalid({"--input", input}));
+    }
+    for (const char* input : {"sysfs:", "sysfs:54", "sysfs:,GPIO1_C7", "sysfs:54,", "sysfs:54,GPIO1_C7,",
+                              "sysfs:54,GPIO1_C7,up", "sysfs:54,GPIO1_C7,low,x", "sysfs:54,invalid",
+                              "sysfs:GPIO1_C6,GPIO1_C7", "sysfs:-1,GPIO1_C7", "sysfs:+54,GPIO1_C7",
+                              "sysfs: 54,GPIO1_C7", "sysfs:0x36,GPIO1_C7", "sysfs:4294967296,GPIO1_C7"}) {
         assert(invalid({"--input", input}));
     }
     assert(invalid({"--input", "none"}, CommandLine::DisplayOnly));

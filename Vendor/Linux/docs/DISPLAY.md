@@ -51,18 +51,23 @@ cmake --build build/rk3506 -j
 
 ## 按键
 
-按键来源由 `--input` 或板型预设选择，两种来源进入应用后行为相同：
+按键来源由 `--input`、`panel_config_t.input` 或板型预设选择。启用的按键来源共用应用手势逻辑。
 
 | 写法 | 来源 | 按键映射 |
 | --- | --- | --- |
 | `gpio:POWER,FUNCTION[,high\|low]` | 直接读 GPIO 边沿事件，需 Linux 5.10 及以上 | 两个引脚依次为 Power、Function，须在同一 gpiochip；末项是按下时的电平，默认 `high` |
+| `sysfs:NUMBER,FUNCTION[,high\|low]` | 轮询已导出的电源键，直接读功能键的 GPIO 边沿事件 | Power 使用旧 sysfs 十进制编号，Function 使用 GPIO 引脚写法。末项指定两键按下时的值，默认 `high`。 |
 | `/dev/input/eventN` | evdev（gpio-keys、adc-keys 等） | `KEY_VOLUMEUP`（V+）为 Power，`KEY_VOLUMEDOWN`（V−）为 Function，其他键忽略 |
 | `none` | 不使用按键 | — |
 
 - 打样板预设为 `gpio:GPIO1_C6,GPIO1_C7`，评估板预设为 `/dev/input/event0`。
 - 直接读 GPIO 时，引脚由本程序独占。设备树加入 `gpio-keys` 后引脚归内核，预设会报 `Device or resource busy`，此时改用 `--input /dev/input/eventN`。
+- 打样板与旧业务程序共用电源键时，设置 `panel_config_t.input = "sysfs:54,GPIO1_C7"`。业务须先导出 GPIO54、设为输入并保持导出，再调用 `panel_start`。面板仅以只读方式打开 `/sys/class/gpio/gpio54/value`，每轮从偏移 0 采样，功能键 GPIO1_C7 仍由面板独占。若 `value` 尚未出现，`panel_start` 立即失败并设置 `errno = ENOENT`，日志提示业务尚未导出该 GPIO。
+- `high` 表示电源键读到 `1`、功能键为高电平时按下，`low` 对应 `0` 和低电平。电源键读值受业务设置的 `active_low` 影响。导出及属性配置由业务管理。
+- 运行中若电源键读取失败（例如业务取消导出），面板取消当前按键手势、记录读取错误并退出面板线程。业务进程继续运行，可调用 `panel_stop` 回收线程，恢复 GPIO 导出后再次调用 `panel_start`。独立运行的 `display_app` 会以失败状态退出。
+- 打样板上长按电源键约 4～5 秒会触发旧业务逻辑断电。正式版改用内核 `gpio-keys`，面板通过 evdev 读取。
 - 去抖统一由应用的 `ButtonGesture` 完成（20 ms），上下拉保持 pinctrl 的配置。
-- 启动时已按住的键：GPIO 来源会补报一次按下，evdev 来源不补报。
+- 启动时已按住的键：GPIO 与 sysfs 来源会补报一次按下，evdev 来源不补报。
 - `--page` 停用预设按键，与明确指定的按键来源不能同用。
 
 下表以 V+ 代表 Power、V− 代表 Function。

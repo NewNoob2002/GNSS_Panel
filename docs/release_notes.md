@@ -42,7 +42,7 @@
 - 启动时首帧完成后渐亮，不再直接全亮；系统设置的五档亮度现在会作用到屏幕。
 - 面板可作为线程并入业务程序 Survey，C 接口为 `panel_link.h`：业务按域上报数据，取得屏上请求并回复结果，见[业务接入](../Vendor/Linux/docs/DISPLAY.md#业务接入)。
 - 业务拒绝请求时，工作配置、录制和关机页显示被拒绝，不再一律显示已接收；关机页提示后返回首页。
-- 支持直接读 GPIO 按键：`--input gpio:POWER,FUNCTION[,high|low]`。打样板默认使用 GPIO1_C6/C7（按下为高），evdev 用法不变。`button_probe` 同样支持两种来源。
+- 支持直接读 GPIO 按键：`--input gpio:POWER,FUNCTION[,high|low]`。打样板默认使用 GPIO1_C6/C7（按下为高），evdev 用法不变。旧业务程序可用 `sysfs:54,GPIO1_C7` 共用已导出的电源键，`button_probe` 也支持该写法。
 - **命令行改变**：`--page` 自动停用预设按键，不再要求同时写 `--input none`。
 - SPI 改为 47 MHz、绘制缓冲改为整屏、主循环按 LVGL 到期时间等待；打样板上动画页面每秒推送量提高 13%～25%。
 
