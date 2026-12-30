@@ -38,6 +38,35 @@ target_link_libraries(panel_link_c_test PRIVATE linux::panel_link)
 target_compile_options(panel_link_c_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_test(NAME panel_link_c COMMAND panel_link_c_test)
 
+# 业务交付模板编译与打包链接检查（用时短，不重复执行完整构建）。
+set(PANEL_LINK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Link")
+set(PANEL_PACKAGE_DIR "${PANEL_LINK_DIR}/package")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/.cmake/api/v1/query")
+file(TOUCH "${CMAKE_BINARY_DIR}/.cmake/api/v1/query/codemodel-v2")
+add_test(
+    NAME panel_bridge_compile
+    COMMAND "${CMAKE_C_COMPILER}" -std=gnu17 -Wall -Wextra -Werror
+            -DPANEL_BRIDGE_USE_REPO_STUB
+            -I "${PANEL_LINK_DIR}" -I "${PANEL_PACKAGE_DIR}/stub"
+            -c "${PANEL_PACKAGE_DIR}/panel_bridge.c"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/panel_bridge.o"
+)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+    set(PANEL_PACKAGE_CHECK_PY "import shutil, subprocess, sys; out=sys.argv[2]; subprocess.check_call([sys.argv[1], sys.argv[3], '--from-build', sys.argv[4], '--no-reconfigure', '--no-tar', '--ar', sys.argv[5], '--out', out]); make=shutil.which('make') or sys.exit('make not found'); subprocess.check_call([make, '-C', out + '/example', 'CC=' + sys.argv[6], 'CXX=' + sys.argv[7], 'clean', 'all'])")
+    add_test(
+        NAME panel_package_link
+        COMMAND "${Python3_EXECUTABLE}" -c "${PANEL_PACKAGE_CHECK_PY}"
+                "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_BINARY_DIR}/panel_pkg_test"
+                "${PANEL_PACKAGE_DIR}/package_panel_link.py"
+                "${CMAKE_BINARY_DIR}"
+                "${CMAKE_AR}"
+                "${CMAKE_C_COMPILER}"
+                "${CMAKE_CXX_COMPILER}"
+    )
+endif()
+
 add_executable(display_protocol_test display_protocol_test.c)
 target_link_libraries(display_protocol_test PRIVATE linux::display)
 target_compile_options(display_protocol_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
