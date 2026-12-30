@@ -49,6 +49,38 @@ int rm_write(struct Rm690a0* s, int x, int y, int w, int h, const void* pixels, 
     return 0;
 }
 
+int rm_set_brightness(struct Rm690a0* s, uint8_t level) {
+    if (!s->ready) {
+        errno = EIO;
+        return -1;
+    }
+    if (send(s, 0x51, &level, 1, 0) < 0)
+        return failed(s);
+    return 0;
+}
+
+int rm_sleep(struct Rm690a0* s) {
+    if (!s->ready) {
+        errno = EIO;
+        return -1;
+    }
+    /* 关显示并进入睡眠后等待 120 ms，亮度寄存器策略由上层决定。 */
+    if (send(s, 0x28, NULL, 0, 0) < 0 || send(s, 0x10, NULL, 0, 0) < 0 || s->io.sleep_ms(s->io.context, 120) < 0)
+        return failed(s);
+    return 0;
+}
+
+int rm_wake(struct Rm690a0* s) {
+    if (!s->ready) {
+        errno = EIO;
+        return -1;
+    }
+    /* 退出睡眠后等待 120 ms 再开显示，亮度寄存器策略由上层决定。 */
+    if (send(s, 0x11, NULL, 0, 0) < 0 || s->io.sleep_ms(s->io.context, 120) < 0 || send(s, 0x29, NULL, 0, 0) < 0)
+        return failed(s);
+    return 0;
+}
+
 int rm_init(struct Rm690a0* s) {
     struct RmIo* io = &s->io;
     s->ready = 0;
@@ -58,7 +90,8 @@ int rm_init(struct Rm690a0* s) {
         return -1;
     }
     static const struct Rm690a0ResetStep reset_steps[] = RM690A0_RESET_STEPS;
-    static const struct Rm690a0Command commands[] = RM690A0_INIT_COMMANDS(0xff);
+    /* 初始亮度为 0，首帧推送完成后再由会话渐亮，避免上电直亮。 */
+    static const struct Rm690a0Command commands[] = RM690A0_INIT_COMMANDS(0);
     if (rm_release(s) < 0)
         return failed(s);
     for (size_t i = 0; i < sizeof(reset_steps) / sizeof(reset_steps[0]); ++i) {

@@ -2,6 +2,7 @@
 #include "Def/HAL_Init.h"
 #include "DemoModel.h"
 #include "HAL_Manager.h"
+#include "PanelServiceInternal.h"
 #include "PowerObject.h"
 
 namespace {
@@ -9,17 +10,27 @@ class DemoPower final : public hal::PowerObject {
   public:
     hal::PowerState
     power_report() override {
+        hal::PowerState published{};
+        if (panel::detail::read(published)) {
+            return published;
+        }
         return demo::model().power;
     }
 
     bool
     request_power_on() override {
+        if (const auto dispatched = panel::detail::dispatch_power_on(); dispatched.handled) {
+            return dispatched.ok;
+        }
         demo::model().power = {true, false, false, hal::PowerCause::User};
         return true;
     }
 
     bool
     execute_power(hal::PowerCommand action) override {
+        if (const auto dispatched = panel::detail::dispatch_power(action); dispatched.handled) {
+            return dispatched.ok;
+        }
         if (action == hal::PowerCommand::Off) {
             demo::model().power = {false, false, true, hal::PowerCause::User};
         }
@@ -34,6 +45,10 @@ class DemoRead final : public hal::ReadObject<State> {
 
     State
     state() override {
+        State published{};
+        if (panel::detail::read(published)) {
+            return published;
+        }
         demo::refresh();
         return demo::model().*Field;
     }
@@ -45,6 +60,10 @@ class DemoWork final : public hal::WriteObject<hal::WorkState, hal::WorkCommand>
 
     hal::WorkState
     state() override {
+        hal::WorkState published{};
+        if (panel::detail::read(published)) {
+            return published;
+        }
         demo::refresh();
         return demo::model().work;
     }
@@ -56,6 +75,9 @@ class DemoWork final : public hal::WriteObject<hal::WorkState, hal::WorkCommand>
             || c.protocol >= hal::kRadioProtocolCount || c.channel >= hal::kRadioChannelCount
             || (c.target != hal::WorkTarget::Ntrip && !c.channel)) {
             return RES_PARAM_ERROR;
+        }
+        if (const auto dispatched = panel::detail::dispatch_work(c); dispatched.handled) {
+            return dispatched.result;
         }
         auto& work = demo::model().work;
         work.ntrip = c.target == hal::WorkTarget::Ntrip ? hal::NtripRole::Server : hal::NtripRole::None;
@@ -75,6 +97,10 @@ class DemoRecorder final : public hal::WriteObject<hal::RecorderState, hal::Reco
 
     hal::RecorderState
     state() override {
+        hal::RecorderState published{};
+        if (panel::detail::read(published)) {
+            return published;
+        }
         demo::refresh();
         return demo::model().recorder;
     }
@@ -87,6 +113,9 @@ class DemoRecorder final : public hal::WriteObject<hal::RecorderState, hal::Reco
         if (c.action == hal::RecordAction::Start
             && (c.type >= hal::kRecordTypeCount || c.interval >= hal::kRecordIntervalCount)) {
             return RES_PARAM_ERROR;
+        }
+        if (const auto dispatched = panel::detail::dispatch_recorder(c); dispatched.handled) {
+            return dispatched.result;
         }
         auto& record = demo::model().recorder;
         record.recording = record.reported_recording = c.action == hal::RecordAction::Start;
@@ -104,12 +133,19 @@ class DemoWifi final : public hal::WriteObject<hal::WifiState, hal::WifiCommand>
 
     hal::WifiState
     state() override {
+        hal::WifiState published{};
+        if (panel::detail::read(published)) {
+            return published;
+        }
         demo::refresh();
         return demo::model().wifi;
     }
 
     int
-    execute(const hal::WifiCommand&) override {
+    execute(const hal::WifiCommand& c) override {
+        if (const auto dispatched = panel::detail::dispatch_wifi(c); dispatched.handled) {
+            return dispatched.result;
+        }
         return RES_UNSUPPORT;
     }
 };
@@ -120,6 +156,12 @@ class DemoBoard final : public hal::WriteObject<hal::BoardState, hal::Brightness
 
     hal::BoardState
     state() override {
+        hal::BoardState published{};
+        if (panel::detail::read(published)) {
+            // 亮度始终归本地屏幕所有，不采用业务发布值。
+            published.brightness = demo::model().board.brightness;
+            return published;
+        }
         demo::refresh();
         return demo::model().board;
     }
@@ -128,6 +170,10 @@ class DemoBoard final : public hal::WriteObject<hal::BoardState, hal::Brightness
     execute(const hal::BrightnessCommand& command) override {
         if (!hal::is_brightness_level(command.percent)) {
             return RES_PARAM_ERROR;
+        }
+        if (const auto dispatched = panel::detail::dispatch_brightness(command.percent);
+            dispatched.handled && dispatched.result != RES_OK) {
+            return dispatched.result;
         }
         demo::model().board.brightness = command.percent;
         return RES_OK;
@@ -138,6 +184,9 @@ class DemoInit final : public hal::InitObject {
   public:
     void
     info(hal::InitInfo& v) override {
+        if (panel::detail::dispatch_init_info(v)) {
+            return;
+        }
         constexpr const char* names[] = {"configuration", "services", "gnss", "network", "finalization"};
         constexpr hal::InitStage stages[] = {hal::InitStage::Configuration, hal::InitStage::Services,
                                              hal::InitStage::GNSS, hal::InitStage::Network,
@@ -148,6 +197,9 @@ class DemoInit final : public hal::InitObject {
 
     void
     poll(hal::InitPoll& v) override {
+        if (panel::detail::dispatch_init_poll(v)) {
+            return;
+        }
         constexpr uint32_t durations[] = {0, 400, 1200, 700, 200};
         constexpr const char* details[] = {"Rover, TRIMTALK, 455.05 MHz defaults loaded",
                                            "status and logging services prepared", "GNSS receiver placeholder prepared",

@@ -31,6 +31,9 @@ struct Rm690a0 {
 
 int rm_init(struct Rm690a0* screen);
 int rm_write(struct Rm690a0* screen, int x, int y, int width, int height, const void* pixels, size_t bytes);
+int rm_set_brightness(struct Rm690a0* screen, uint8_t level);
+int rm_sleep(struct Rm690a0* screen);
+int rm_wake(struct Rm690a0* screen);
 int rm_release(struct Rm690a0* screen);
 
 #ifdef __cplusplus

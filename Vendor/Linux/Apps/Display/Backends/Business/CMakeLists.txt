@@ -1,0 +1,5 @@
+add_library(panel_service STATIC PanelService.cpp)
+add_library(linux::panel_service ALIAS panel_service)
+target_include_directories(panel_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(panel_service PUBLIC app::core)
+target_compile_options(panel_service PRIVATE -Wall -Wextra -Werror)
