@@ -17,6 +17,7 @@ ctest --test-dir build/linux-host --output-on-failure
 ## 文档
 
 - [显示应用](docs/DISPLAY.md)：代码结构、构建、运行参数、按键、SPI 约束与未验证项。
+- [面板库 C 接入说明](Apps/Display/Link/package/INTEGRATION.md)：`libpanel_link.a` 单一静态库打包、Makefile 接入、桥接模板与待业务确认清单。
 - [硬件记录](board/rk3506j/HARDWARE.md)：打样板与评估板接线、SPI 实测、设备树遗留问题。
 - [SDK 编译环境](docs/BUILD_ENVIRONMENT.md)：Docker 镜像与厂商 SDK 编译。
 - `docs/*.pdf`：厂商 SDK 手册与评估板原理图。
