@@ -87,17 +87,23 @@ apply_brightness(void* context, uint8_t percent) {
 
 /** 运行到收到退出信号；任一设备出错时返回 false。App 在返回前销毁，此时显示仍有效。 */
 bool
-run(DisplaySession& session, KeyInput& keys, EventWaiter& waiter, const char* page, panel::PanelAdapter* adapter) {
+run(DisplaySession& session, KeyInput& keys, EventWaiter& waiter, const char* page, panel::PanelAdapter* adapter,
+    const std::function<void()>& ready) {
     if (!adapter) {
         DemoStatus::configure(lv_tick_get);
     }
     App app;
     if (!app.init()) {
         APP_LOG_E("Linux", "App init failed");
+        errno = EIO;
         return false;
     }
     if (page && !open_page(app, page)) {
+        errno = EINVAL;
         return false;
+    }
+    if (ready) {
+        ready();
     }
     for (;;) {
         if (!dispatch_keys(keys, app)) {
@@ -136,14 +142,11 @@ run_panel(const display::Options& options, EventWaiter& waiter, PanelAdapter* ad
         APP_LOG_I("Linux", "display ready: board=%s spi=%s dc=%s:%u rst=%s:%u speed=%u chunk=%u input=%s",
                   options.board, options.spi, options.dc.chip, options.dc.offset, options.reset.chip,
                   options.reset.offset, options.speed_hz, options.chunk, options.input.spec);
-        if (ready) {
-            ready();
-        }
         set_brightness_output(apply_brightness, &session);
         if (adapter) {
             adapter->begin(monotonic_ms());
         }
-        ok = run(session, keys, waiter, options.page, adapter);
+        ok = run(session, keys, waiter, options.page, adapter, ready);
         error = errno;
         if (adapter) {
             adapter->end();

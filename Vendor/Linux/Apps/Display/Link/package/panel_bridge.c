@@ -11,8 +11,9 @@
 
 #include "panel_bridge.h"
 
+#include <arpa/inet.h>
+#include <errno.h>
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "panel_link.h"
@@ -76,17 +77,15 @@ static void ip_u32_to_u8(uint8_t dst[4], const unsigned int src[4]) {
     }
 }
 
-static bool parse_ipv4_domain(uint8_t dst[4], const unsigned char *domain) {
-    unsigned int a = 0, b = 0, c = 0, d = 0;
-    if (sscanf((const char *)domain, "%u.%u.%u.%u", &a, &b, &c, &d) == 4 &&
-        a <= 255U && b <= 255U && c <= 255U && d <= 255U) {
-        dst[0] = (uint8_t)a;
-        dst[1] = (uint8_t)b;
-        dst[2] = (uint8_t)c;
-        dst[3] = (uint8_t)d;
-        return true;
+/* Domain 来自共享内存，不保证以 NUL 结尾：按字段长度读取，解析失败时保持原值。 */
+static void parse_ipv4_domain(uint8_t dst[4], const unsigned char *domain, size_t size) {
+    char text[INET_ADDRSTRLEN];
+    const size_t length = strnlen((const char *)domain, size);
+    if (length < sizeof(text)) {
+        memcpy(text, domain, length);
+        text[length] = '\0';
+        (void)inet_pton(AF_INET, text, dst);
     }
-    return false;
 }
 
 /* RecInterval(float) <-> 面板间隔编码；依据旧面板反汇编 0.15/1/2/4/24 */
@@ -207,7 +206,7 @@ static void report_work_and_ntrip(void) {
         if (server.CtrlPara.CasterIP[0] != 0U) {
             ip_u32_to_u8(ntrip.server_ip, server.CtrlPara.CasterIP);
         } else {
-            (void)parse_ipv4_domain(ntrip.server_ip, server.CtrlPara.Domain);
+            parse_ipv4_domain(ntrip.server_ip, server.CtrlPara.Domain, sizeof(server.CtrlPara.Domain));
         }
         copy_cstr(ntrip.server_mountpoint, sizeof(ntrip.server_mountpoint),
                   server.CtrlPara.MountPoint, sizeof(server.CtrlPara.MountPoint));
@@ -218,7 +217,7 @@ static void report_work_and_ntrip(void) {
         if (client.ServerIP[0] != 0U) {
             ip_u32_to_u8(ntrip.client_ip, client.ServerIP);
         } else {
-            (void)parse_ipv4_domain(ntrip.client_ip, client.Domain);
+            parse_ipv4_domain(ntrip.client_ip, client.Domain, sizeof(client.Domain));
         }
         copy_cstr(ntrip.client_mountpoint, sizeof(ntrip.client_mountpoint),
                   client.MountPoint, sizeof(client.MountPoint));
@@ -261,7 +260,8 @@ static void report_wifi(void) {
         wifi.station = wlan.mode != 0U;
         ip_u32_to_u8(wifi.ip, wlan.ip);
         const unsigned char *ssid = wifi.station ? wlan.sta_ssid : wlan.ap_ssid;
-        copy_cstr(wifi.ssid, sizeof(wifi.ssid), ssid, sizeof(wlan.sta_ssid));
+        const size_t ssid_size = wifi.station ? sizeof(wlan.sta_ssid) : sizeof(wlan.ap_ssid);
+        copy_cstr(wifi.ssid, sizeof(wifi.ssid), ssid, ssid_size);
     }
 
     panel_set_wifi(&wifi);
@@ -320,11 +320,15 @@ static int apply_work_request(const panel_work_cfg_t *cfg) {
         GetReceiverConfigParaFromShareMemory(SM_CFG_NTRIP_SERVER, &server) != 0) {
         return -1;
     }
+    /* 旧代码未写 channel（偏移 9），写入方式待业务确认：请求信道与现值不同则整体拒绝，
+     * 不做部分应用，也不把未生效的值回复为成功。 */
+    if (cfg->radio_channel != radio.channel) {
+        return -EOPNOTSUPP;
+    }
 
     radio.sw = cfg->radio_on ? 1U : 0U;
     if (cfg->radio_on) {
-        /* 旧代码 1b000 写 RadioConfig.mode（偏移 10），不写 protocol（偏移 11）；编码待业务确认。
-         * 旧代码未写 channel（偏移 9），此处保持原值，待业务确认是否需要开放信道修改。 */
+        /* 旧代码 1b000 写 RadioConfig.mode（偏移 10），不写 protocol（偏移 11）；编码待业务确认。 */
         radio.mode = cfg->radio_protocol;
     }
     /* 旧代码 1af64 写 NtripServerConfig 偏移 156，即 ServerDSPara.Switch.Enable；严禁改动 CtrlPara.Version（偏移 0） */
@@ -352,11 +356,13 @@ static int apply_record_request(const panel_record_cfg_t *cfg) {
     }
 
     if (cfg->on) {
-        rec.FileType = cfg->type; /* 待业务确认：FileType 取值 */
         float interval = 0.0f;
         if (rec_code_to_interval(cfg->interval, &interval)) {
             rec.RecInterval = interval;
+        } else if (cfg->interval != 0xff || rec_interval_to_code(rec.RecInterval) != 0xff) {
+            return -EOPNOTSUPP; /* 待业务确认“不限”的写入值；已有不限时可保留。 */
         }
+        rec.FileType = cfg->type; /* 待业务确认：FileType 取值 */
         if (SetReceiverConfigParaToShareMemory(SM_CFG_REC_CONF0, &rec) != 0) {
             return -1;
         }
@@ -437,8 +443,7 @@ static void handle_requests(void) {
         const uint32_t seq = req.seq[PANEL_REQ_WORK];
         const int rc = apply_work_request(&req.work);
         if (rc == 0) {
-            const panel_work_t now = {true, req.work};
-            panel_set_work(&now); /* 先上报新值，再 ack */
+            report_work_and_ntrip(); /* 先上报从业务读取的值，再 ack */
         }
         s_handled_seq[PANEL_REQ_WORK] = seq;
         panel_ack(PANEL_REQ_WORK, seq, rc);

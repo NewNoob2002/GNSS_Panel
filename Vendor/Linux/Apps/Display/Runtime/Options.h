@@ -6,7 +6,7 @@
 
 namespace display {
 
-/** 打开屏幕所需的参数；字符串指向 argv 或静态存储。 */
+/** 打开屏幕所需的参数；字符串由调用方或板型预设保存。 */
 struct Options {
     const char* board = nullptr;
     const char* spi = nullptr;
@@ -22,6 +22,9 @@ enum class ParseResult { Ok, Help, Invalid };
 
 /** 是否接受只对完整应用有意义的 --input 与 --page。 */
 enum class CommandLine { DisplayOnly, App };
+
+/** 加载板型预设并按需覆盖按键来源，board 为空时使用默认板型。 */
+bool configure_panel(const char* board, const char* input, Options& options);
 
 /**
  * 以板型预设为底，用命令行逐项覆盖。

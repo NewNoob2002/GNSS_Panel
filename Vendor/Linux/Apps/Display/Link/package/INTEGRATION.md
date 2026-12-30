@@ -29,6 +29,8 @@ python3 Vendor/Linux/Apps/Display/Link/package/package_panel_link.py \
 
 也可改用 `--toolchain-prefix /path/to/arm-linux-gnueabihf-`。
 
+- 脚本不会删除任何已存在的内容：`--out` 必须是新的或空目录，同名 `.tar.gz` 已存在、输出目录是符号链接、输出目录等于或包含构建目录时都会拒绝并以非零退出。重复打包请换一个输出目录，或先自行清理。
+
 ## 3. Makefile 修改
 
 1. 业务 C 源码仍用 `$(CC)` 编译，加入 `-I<交付包>/include`。
@@ -61,6 +63,7 @@ $(TARGET): $(OBJS)
 - **成功时先调用 `panel_set_*()` 上报新值再 `panel_ack(..., 0)`**，避免屏上闪回旧值；失败返回非 0。
 - **关机请求**：须先上报 `PANEL_POWER_SHUTTING`，再执行 `ENTRY_SHUTDOWN_OP`（41）；若 `SetMonitorOperate` 返回非 0，须恢复上报 `PANEL_POWER_ON` 并回复非 0。
 - **`panel_ack(..., 0)` 的含义**：旧业务 `SetMonitorOperate` 恒返回 0 且立即置 `OperateState = OP_EXE(2)`，因此 `ack 0` 仅代表**业务已受理该请求**，不代表底层硬件操作已执行完成。
+- **不得把未生效的值回复为成功**：请求里业务无法写入或尚未确认写法的字段（当前为工作配置的信道、录制间隔的“不限”），模板按失败回复（`-EOPNOTSUPP`），并且不做部分写入。
 - **禁止阻塞**：不要在面板回调或持锁期间执行耗时操作；`SetMonitorOperate` 前若 `GetMonitorOperateState() == OP_EXE(2)`，本轮直接返回，下一轮再试。
 - 约 16 s 未回复，面板自动按失败处理并恢复业务上报值。
 
@@ -72,7 +75,7 @@ $(TARGET): $(OBJS)
 2. **电池域**：`SM_MON_BATTERY_EQ`（id 30）与 `SM_MON_TEMPERATURE`（id 1）有效范围（当前 `eq == 0` 视为尚未读取而上报无效，若需显示真实 0% 须提供有效标志）；`MP2762Info.batt_voltage`（mV）是否为当前电池电压来源；`PowerSupply`（id 31）与 `ChargeState`（id 36）枚举含义；电池平均电流来源与正负号定义。
 3. **电源与关机**：`GetMonitorPara(34)` 与旧代码 `SetMonitorPara(32)` 写 `PowerOff` 的差异；上电后是直接上报 `PANEL_POWER_ON` 还是等待长按开机；`ENTRY_RESTART_OP`（40）是否确实需要同时触发 `GNSS_OEMFreset`。
 4. **GNSS 域**：`fix_status` 是否与 `0/1/4/5` 一致（含 DGPS=2）；`latitude/longitude` 是否已是带符号十进制度；屏显用海拔（`altitude`）还是椭球高（`altitude + undulation`）；跟踪星数与各星座卫星数来源。
-5. **工作模式与电台/NTRIP**：`WorkMode`（id 23）编码、`RadioConfig.mode`（偏移 10）编码是否与 HC32 编码 `1/2/4/5/9/10/13/16` 一致（旧写入代码未改 `protocol` 偏移 11 与 `channel` 偏移 9，需确认是否需开放信道修改）；NTRIP 服务开关已按旧代码 `1af64` 对齐到 `ServerDSPara.Switch.Enable`（偏移 156，id 50；id 49 仅含前 156 字节 `CtrlPara`），请确认业务现行含义；`ENTRY_X1PRO_MODE_OP`（80）与 `ENTRY_WMODE_OP`（12）的实际分工（反汇编中 80 落入 default 分支）。
-6. **录制域**：是否固定使用 `RecConf[0]`（id 40）；`FileType`（1 XYZ / 2 RINEX）编码；`RecFreeSpace` 单位（MB 还是 GB）；`RecInterval` “不限”对应的浮点值；录制启停已按旧代码 `1ada8..1adcc` 对齐为 `ENTRY_REC1_OP`（27）→ `SetReceiverRecUsrState` → `SetMonitorPara(19)`，请确认与 `ENTRY_REC1_STATE_OP`（42）的差异及 `DSParaUpdate` 是否必需。
+5. **工作模式与电台/NTRIP**：`WorkMode`（id 23）编码、`RadioConfig.mode`（偏移 10）编码是否与 HC32 编码 `1/2/4/5/9/10/13/16` 一致（旧写入代码未改 `protocol` 偏移 11 与 `channel` 偏移 9；信道写入方式确认前，请求信道与现值不同即整体拒绝并回复 `-EOPNOTSUPP`，确认后可改为写入 `channel`）；NTRIP 服务开关已按旧代码 `1af64` 对齐到 `ServerDSPara.Switch.Enable`（偏移 156，id 50；id 49 仅含前 156 字节 `CtrlPara`），请确认业务现行含义；`ENTRY_X1PRO_MODE_OP`（80）与 `ENTRY_WMODE_OP`（12）的实际分工（反汇编中 80 落入 default 分支）。
+6. **录制域**：是否固定使用 `RecConf[0]`（id 40）；`FileType`（1 XYZ / 2 RINEX）编码；`RecFreeSpace` 单位（MB 还是 GB）；`RecInterval` “不限”对应的浮点值（确认前，请求“不限”而现值不是“不限”时回复 `-EOPNOTSUPP`，不做部分写入）；录制启停已按旧代码 `1ada8..1adcc` 对齐为 `ENTRY_REC1_OP`（27）→ `SetReceiverRecUsrState` → `SetMonitorPara(19)`，请确认与 `ENTRY_REC1_STATE_OP`（42）的差异及 `DSParaUpdate` 是否必需。
 7. **Wi-Fi 域**：是否允许屏上开关；`WlanConfig.mode` 极性（AP/STA）。
 8. **时钟域**：时间来源（GGA/ZDA UTC 或系统时间）与时区换算规则。

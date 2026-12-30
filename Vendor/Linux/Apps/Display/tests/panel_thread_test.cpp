@@ -23,6 +23,7 @@ namespace {
 std::atomic<int> g_writes{0}, g_opens{0}, g_closes{0}, g_open_errno{0}, g_write_errno{0};
 std::atomic<bool> g_fatal{false}, g_signals_blocked{false}, g_demo_seen{false};
 std::atomic<int> g_logs{0};
+std::atomic<int> g_getopt_calls{0};
 std::atomic<bool> g_sysfs_missing_seen{false};
 
 template <class Predicate>
@@ -164,6 +165,30 @@ test_concurrent_access() {
     assert(panel_running() && panel_stop() == 0);
 }
 
+/** 业务可能正在解析自己的命令行：面板启停不得调用 getopt，也不得改动它的全局状态。 */
+void
+test_getopt_isolation() {
+    char program[] = "business", alpha[] = "--alpha", one[] = "one", beta[] = "--beta";
+    char* argv[] = {program, alpha, one, beta, nullptr};
+    const struct option long_options[] = {{"alpha", required_argument, nullptr, 'a'},
+                                          {"beta", no_argument, nullptr, 'b'},
+                                          {nullptr, 0, nullptr, 0}};
+    optind = 1;
+    opterr = 0;
+    assert(getopt_long(4, argv, "ab", long_options, nullptr) == 'a'); // 业务解析到一半
+    const int saved_optind = optind, saved_opterr = opterr;
+    char* const saved_optarg = optarg;
+    const int calls = g_getopt_calls;
+    assert(panel_start(&kConfig) == 0);
+    assert(panel_stop() == 0);
+    assert(g_getopt_calls == calls);
+    assert(optind == saved_optind && opterr == saved_opterr && optarg == saved_optarg);
+    assert(getopt_long(4, argv, "ab", long_options, nullptr) == 'b'); // 业务继续解析，结果不变
+    assert(getopt_long(4, argv, "ab", long_options, nullptr) == -1);
+    optind = 1;
+    opterr = 1;
+}
+
 /** 致命错误停住面板线程，进程与接口仍可用；停止超时返回错误。放在最后：之后不能再启动。 */
 void
 test_fatal() {
@@ -184,6 +209,16 @@ test_fatal() {
 } // namespace
 
 extern "C" {
+
+int __real_getopt_long(int argc, char** argv, const char* short_options, const struct option* long_options,
+                       int* long_index);
+
+int
+__wrap_getopt_long(int argc, char** argv, const char* short_options, const struct option* long_options,
+                   int* long_index) {
+    ++g_getopt_calls;
+    return __real_getopt_long(argc, argv, short_options, long_options, long_index);
+}
 
 int
 __wrap_open(const char* path, int flags, ...) {
@@ -243,6 +278,7 @@ int
 main() {
     test_start_errors();
     test_start_stop();
+    test_getopt_isolation();
     test_device_error();
     test_concurrent_access();
     test_fatal();

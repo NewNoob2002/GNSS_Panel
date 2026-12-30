@@ -4,6 +4,7 @@
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <getopt.h>
 #include <initializer_list>
 #include <unistd.h>
 #include <vector>
@@ -110,6 +111,25 @@ test_options() {
     }
     assert(invalid({"--input", "none"}, CommandLine::DisplayOnly));
     assert(invalid({"--page", "Pages/SystemDash"}, CommandLine::DisplayOnly));
+}
+
+static void
+test_configure_panel() {
+    // 面板线程加载同一份板型预设与按键来源，但不经过 getopt，也不改动它的全局状态。
+    Options options;
+    optind = 5;
+    opterr = 0;
+    assert(display::configure_panel(nullptr, nullptr, options));
+    assert(std::strcmp(options.board, "sample") == 0 && options.input.source == KeyConfig::Source::Gpio);
+    assert(display::configure_panel("atk", "sysfs:54,GPIO1_C7", options));
+    assert(std::strcmp(options.board, "atk") == 0 && options.speed_hz == 32000000);
+    assert(options.input.source == KeyConfig::Source::Sysfs && options.input.sysfs_gpio == 54);
+    assert(is_pin(options.input.function, "/dev/gpiochip1", 23) && !options.input.active_low);
+    assert(!display::configure_panel("no-such-board", nullptr, options));
+    assert(!display::configure_panel(nullptr, "sysfs:54", options));
+    assert(optind == 5 && opterr == 0);
+    optind = 1;
+    opterr = 1;
 }
 
 static void
@@ -273,6 +293,7 @@ test_session_failure() {
 int
 main() {
     test_options();
+    test_configure_panel();
     test_waiter();
     test_brightness_fade();
     test_session_failure();

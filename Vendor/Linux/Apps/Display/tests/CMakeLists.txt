@@ -30,6 +30,7 @@ target_link_options(panel_thread_test PRIVATE
     -Wl,--wrap=open,--wrap=open64
     -Wl,--wrap=linux_display_open_pins,--wrap=linux_display_close
     -Wl,--wrap=rm_init,--wrap=rm_write,--wrap=rm_set_brightness
+    -Wl,--wrap=getopt_long
 )
 add_test(NAME panel_adapter COMMAND panel_adapter_test)
 add_test(NAME panel_thread COMMAND panel_thread_test)
@@ -66,17 +67,29 @@ if(Python3_FOUND)
                 "${CMAKE_CURRENT_SOURCE_DIR}/panel_bridge_test.c"
                 "${CMAKE_CURRENT_BINARY_DIR}/panel_bridge_test_bin"
     )
-    set(PANEL_PACKAGE_CHECK_PY "import shutil, subprocess, sys; out=sys.argv[2]; subprocess.check_call([sys.argv[1], sys.argv[3], '--from-build', sys.argv[4], '--no-reconfigure', '--no-tar', '--ar', sys.argv[5], '--out', out]); make=shutil.which('make') or sys.exit('make not found'); subprocess.check_call([make, '-C', out + '/example', 'CC=' + sys.argv[6], 'CXX=' + sys.argv[7], 'clean', 'all'])")
+    # 输出目录必须是新的或空的：每次用临时目录，重复运行 ctest 不会因目录已存在而被拒绝。
+    set(PANEL_PACKAGE_CHECK_PY "import shutil, subprocess, sys, tempfile
+out = tempfile.mkdtemp(prefix='panel_pkg_')
+try:
+    subprocess.check_call([sys.argv[1], sys.argv[2], '--from-build', sys.argv[3], '--no-reconfigure', '--no-tar', '--ar', sys.argv[4], '--out', out])
+    make = shutil.which('make') or sys.exit('make not found')
+    subprocess.check_call([make, '-C', out + '/example', 'CC=' + sys.argv[5], 'CXX=' + sys.argv[6], 'clean', 'all'])
+finally:
+    shutil.rmtree(out, ignore_errors=True)")
     add_test(
         NAME panel_package_link
         COMMAND "${Python3_EXECUTABLE}" -c "${PANEL_PACKAGE_CHECK_PY}"
                 "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_BINARY_DIR}/panel_pkg_test"
                 "${PANEL_PACKAGE_DIR}/package_panel_link.py"
                 "${CMAKE_BINARY_DIR}"
                 "${CMAKE_AR}"
                 "${CMAKE_C_COMPILER}"
                 "${CMAKE_CXX_COMPILER}"
+    )
+    add_test(
+        NAME panel_package_guard
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/panel_package_test.py"
+                "${PANEL_PACKAGE_DIR}/package_panel_link.py"
     )
 endif()
 

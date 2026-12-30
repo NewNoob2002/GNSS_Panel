@@ -5,18 +5,20 @@
 #include <condition_variable>
 #include <csignal>
 #include <cstdlib>
-#include <getopt.h>
+#include <memory>
 #include <mutex>
 #include <pthread.h>
 #include <string>
 #include <unistd.h>
-#include <vector>
 
 #include "EventWaiter.h"
 #include "Log.h"
 #include "Options.h"
 #include "PanelAdapter.h"
 #include "PanelLoop.h"
+
+/* 与 config/lv_assert_handler.h 的弱定义保持一致（分层规则禁止跨目录包含）：面板线程提供强定义。 */
+extern "C" void panel_lvgl_assert_failed(void);
 
 namespace {
 
@@ -25,7 +27,7 @@ constexpr auto kStopTimeout = std::chrono::seconds(3);
 struct PanelThread {
     enum class State { Opening, Running, Exited, Dead };
 
-    std::vector<std::string> arguments; // options 中的字符串指向这里
+    std::string input; // options 中的按键来源若有覆盖则指向这里
     display::Options options;
     display::EventWaiter waiter;
     panel_log_t log = nullptr;
@@ -71,35 +73,15 @@ panel_main(void* argument) {
     return nullptr;
 }
 
-/** 借用命令行解析，板型预设与取值检查只有一份；保留调用方的 getopt 状态。 */
-bool
-parse_config(const panel_config_t* config, PanelThread& panel) {
-    panel.arguments = {"panel"};
-    if (config && config->board) {
-        panel.arguments.insert(panel.arguments.end(), {"--board", config->board});
-    }
-    if (config && config->input) {
-        panel.arguments.insert(panel.arguments.end(), {"--input", config->input});
-    }
-    std::vector<char*> argv;
-    for (std::string& argument : panel.arguments) {
-        argv.push_back(argument.data());
-    }
-    argv.push_back(nullptr);
-    const int saved_optind = optind, saved_opterr = opterr;
-    const auto result = display::parse_options(static_cast<int>(argv.size() - 1), argv.data(),
-                                               display::CommandLine::App, panel.options);
-    optind = saved_optind;
-    opterr = saved_opterr;
-    return result == display::ParseResult::Ok;
-}
-
 /** 新线程继承创建者的信号屏蔽字，因此创建期间屏蔽全部信号，信号仍只由业务线程处理。 */
 int
 create_blocked(PanelThread& panel) {
     sigset_t all, previous;
     sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &previous);
+    const int mask_error = pthread_sigmask(SIG_SETMASK, &all, &previous);
+    if (mask_error != 0) {
+        return mask_error;
+    }
     const int error = pthread_create(&panel.thread, nullptr, panel_main, &panel);
     pthread_sigmask(SIG_SETMASK, &previous, nullptr);
     if (error == 0) {
@@ -134,36 +116,57 @@ app_fatal(const char* module, const char* reason) {
 
 extern "C" {
 
+void
+panel_lvgl_assert_failed(void) {
+    app_fatal("LVGL", "assertion failed");
+}
+
 int
 panel_start(const panel_config_t* config) {
+    if (t_panel) {
+        return fail(EDEADLK);
+    }
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (g_panel) {
         return fail(EBUSY);
     }
-    auto* panel = new PanelThread;
-    if (!parse_config(config, *panel)) {
-        delete panel;
+    // 不使用异常（与本仓库其余代码一致）：板型与按键来源直接加载，不经过 getopt 全局状态。
+    std::unique_ptr<PanelThread> panel(new PanelThread);
+    if (config && config->input) {
+        panel->input = config->input;
+    }
+    const char* board = config ? config->board : nullptr;
+    const char* input = config && config->input ? panel->input.c_str() : nullptr;
+    if (!display::configure_panel(board, input, panel->options)) {
         return fail(EINVAL);
     }
     panel->log = config ? config->log : nullptr;
     int error = panel->waiter.open_manual() ? create_blocked(*panel) : errno;
     if (error == 0) {
         std::unique_lock<std::mutex> state(panel->mutex);
-        panel->changed.wait(state, [panel] { return panel->state != PanelThread::State::Opening; });
-        if (panel->state != PanelThread::State::Exited) {
-            g_panel = panel;
+        panel->changed.wait(state, [&panel] { return panel->state != PanelThread::State::Opening; });
+        if (panel->state == PanelThread::State::Running) {
+            g_panel = panel.release();
             return 0;
+        }
+        if (panel->state == PanelThread::State::Dead) {
+            g_panel = panel.release(); // 致命错误停住的线程仍持有设备
+            return fail(EIO);
         }
         error = panel->error ? panel->error : EIO;
         state.unlock();
         pthread_join(panel->thread, nullptr);
     }
-    delete panel;
+    panel.reset();
     return fail(error);
 }
 
 bool
 panel_running(void) {
+    if (t_panel) {
+        const std::lock_guard<std::mutex> state(t_panel->mutex);
+        return t_panel->state == PanelThread::State::Running;
+    }
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_panel) {
         return false;
@@ -174,6 +177,9 @@ panel_running(void) {
 
 int
 panel_stop(void) {
+    if (t_panel) {
+        return fail(EDEADLK);
+    }
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_panel) {
         return 0;

@@ -18,6 +18,7 @@ if(RK3506_LVGL_DEMO)
 else()
     project_add_lvgl("${CMAKE_CURRENT_SOURCE_DIR}/config/lv_conf.h")
 endif()
+target_sources(lvgl PRIVATE config/lv_assert_handler.c)
 add_library(lvgl960 ALIAS lvgl)
 target_compile_definitions(lvgl PUBLIC
     APP_LOG_BUILD_DEBUG=$<IF:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>,0,1>

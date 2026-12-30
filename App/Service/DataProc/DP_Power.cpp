@@ -95,6 +95,10 @@ private:
             next.platform.cause = report.cause;
             next.pending = false;
         }
+        if (report.powered_on && report.request_rejected && !report.shutting_down) {
+            next.platform.shutting_down = false;
+            next.navigation.shutdown = false;
+        }
         if (report.standby) {
             next.platform.standby = true;
             next.platform.powered_on = next.platform.shutting_down = next.pending = false;

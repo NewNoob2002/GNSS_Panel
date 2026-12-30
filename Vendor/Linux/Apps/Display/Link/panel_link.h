@@ -183,7 +183,7 @@ void panel_ack(panel_req_t which, uint32_t seq, int32_t result);
 
 /* ---- 面板线程：由同一个线程启停 ---- */
 
-/** 日志输出，在面板线程调用；level：0 调试，1 信息，2 警告，3 错误。 */
+/** 日志输出，在面板线程调用；level：0 调试，1 信息，2 警告，3 错误。回调中不可启停面板。 */
 typedef void (*panel_log_t)(int level, const char* module, const char* message);
 
 typedef struct {
@@ -195,7 +195,7 @@ typedef struct {
 } panel_config_t;
 
 /**
- * 打开屏幕和按键并启动面板线程，设备打开后返回；config 可为 NULL。
+ * 打开屏幕和按键并启动面板线程，应用初始化后返回；config 可为 NULL。
  * 返回 0 成功；-1 失败并设置 errno，此时业务可以不带面板继续运行。
  * 面板线程屏蔽全部信号，不影响业务的信号处理。
  */
@@ -204,7 +204,10 @@ int panel_start(const panel_config_t* config);
 /** 面板线程是否在运行；设备读写出错或内部致命错误后变为 false，不影响业务。 */
 bool panel_running(void);
 
-/** 通知面板退出并等待其释放设备，屏幕保留最后一帧。返回 0；超过 3 s 返回 -1（ETIMEDOUT），之后不能再启动。 */
+/**
+ * 通知面板退出并等待其释放设备，屏幕保留最后一帧。返回 0；线程停住或 3 s 内未退出时返回 -1（ETIMEDOUT）。
+ * 超时后可再次尝试回收，回收成功前不能启动。致命错误停住的线程须重启进程才能恢复。
+ */
 int panel_stop(void);
 
 #ifdef __cplusplus
