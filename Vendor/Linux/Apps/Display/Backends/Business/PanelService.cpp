@@ -103,7 +103,7 @@ validate(const hal::ClockState& s) {
 bool
 validate(const hal::WorkState& s) {
     return is_valid_enum(s.mode) && s.protocol < hal::kRadioProtocolCount && s.channel < hal::kRadioChannelCount
-           && is_valid_enum(s.ntrip);
+           && is_valid_enum(s.ntrip) && is_nul_terminated(s.ntrip_mountpoint);
 }
 
 bool

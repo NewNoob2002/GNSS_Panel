@@ -38,12 +38,16 @@ void SaveConfigModel::apply(const dp::Power::State& value) {
         && state_.power_cause == value.platform.cause
         && state_.power_action == value.action
         && state_.power_pending == value.pending
-        && state_.power_token == value.token)
+        && state_.power_token == value.token
+        && state_.reply_pending == value.platform.request_pending
+        && state_.reply_rejected == value.platform.request_rejected)
         return;
     state_.shutting_down = value.platform.shutting_down;
     state_.power_cause = value.platform.cause;
     state_.power_action = value.action;
     state_.power_pending = value.pending;
     state_.power_token = value.token;
+    state_.reply_pending = value.platform.request_pending;
+    state_.reply_rejected = value.platform.request_rejected;
     changed();
 }

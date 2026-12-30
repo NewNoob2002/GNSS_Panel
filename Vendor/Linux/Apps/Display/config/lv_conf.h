@@ -4,6 +4,10 @@
 
 #define LV_MEM_SIZE (128U * 1024U)
 #define LV_USE_ASSERT 1
+/* 将断言失败交给平台处理，面板线程可上报故障并停住。 */
+#define LV_ASSERT_USE_CUSTOM_INCLUDE 1
+#define LV_ASSERT_CUSTOM_INCLUDE "lv_assert_handler.h"
+#define LV_ASSERT_HANDLER panel_lvgl_assert_failed();
 
 /* 日志与屏上监控独立，交给 app log 回调；LVGL INFO 级刷屏，Debug/Release 均只保留 WARN 及以上。 */
 #define LV_USE_LOG 1

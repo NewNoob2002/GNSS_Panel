@@ -11,8 +11,11 @@ enum class PowerCause { User, Host, LowBattery, Forced };
 struct PowerState {
     bool powered_on = false, shutting_down = false, standby = false;
     PowerCause cause = PowerCause::User;
+    bool request_pending = false;  ///< 动作已提交，等待平台回复；即时执行的平台恒为 false。
+    bool request_rejected = false; ///< 最近一次动作被拒绝或超时。
     bool operator==(const PowerState& v) const {
-        return powered_on == v.powered_on && shutting_down == v.shutting_down && standby == v.standby && cause == v.cause;
+        return powered_on == v.powered_on && shutting_down == v.shutting_down && standby == v.standby && cause == v.cause
+            && request_pending == v.request_pending && request_rejected == v.request_rejected;
     }
     bool operator!=(const PowerState& v) const { return !(*this == v); }
 };

@@ -113,7 +113,11 @@ void SaveConfigView::update(const SaveConfigState& state) {
                    : state.power_cause == hal::PowerCause::User       ? TextId::SaveConfigPowerOffPushKey
                                                                        : TextId::SaveConfigPowerOffForced;
     }
+    const bool rejected = state.reply_rejected && !state.reply_pending && !state.power_pending && !shutting_down_;
+    if (rejected)
+        headline = TextId::RequestRejected;
     settings_style::set_text(headline_, i18n::text(headline));
+    settings_style::set_visible(subtitle_, !rejected); // 未关机，不再提示保持供电
     settings_style::set_text(subtitle_,
                              i18n::text(state.power_pending && !shutting_down_ ? TextId::SaveConfigCancelHint
                                                                                : TextId::SaveConfigKeepPower));

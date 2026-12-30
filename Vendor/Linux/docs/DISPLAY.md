@@ -6,11 +6,12 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| `main.cpp` | 装配与主循环；把 `KeyInput` 的按键变化送入 App |
-| `Runtime/` | 三个屏幕程序共用：命令行与板型预设 `Options`、显示会话 `DisplaySession`、按键输入 `KeyInput`（屏蔽来源差别，不依赖 App）、等待退出信号/按键/超时的 `EventWaiter` |
+| `main.cpp` | 单独运行的 `display_app`：命令行与退出信号，显示演示数据 |
+| `Link/` | 与 Survey 的接口 `panel_link.h`、面板线程及主循环 `PanelLoop`（把 `KeyInput` 的按键变化送入 App） |
+| `Runtime/` | 三个屏幕程序共用：命令行与板型预设 `Options`、显示会话 `DisplaySession`、按键输入 `KeyInput`（屏蔽来源差别，不依赖 App）、等待停止通知/按键/超时的 `EventWaiter` |
 | `Panel/` | RM690A0 协议与 LVGL 显示端口（软件旋转、字节交换） |
 | `Platform/` | 系统调用封装：spidev 与屏幕 GPIO（字符设备 v1）、evdev 按键、GPIO 按键（字符设备 v2）；引脚写法解析 `linux_gpio` 由屏幕与按键共用 |
-| `Backends/Business/` | 业务接入接口 `PanelService`：业务数据上屏、屏上操作交给业务 |
+| `Backends/Business/` | `PanelService`：面板线程内部的数据上屏与操作分发，由 `Link/` 使用 |
 | `Backends/Demo/` | 演示数据源，未接入业务的部分使用；也供模拟器 Demo 后端与界面测试使用 |
 | `Diagnostics/` | `display_test` 测试图、`button_probe` 按键探测、LVGL 基线 |
 | `demo/` | LVGL 官方 benchmark（`-DRK3506_LVGL_DEMO=ON` 时单独构建） |
@@ -50,18 +51,23 @@ cmake --build build/rk3506 -j
 
 ## 按键
 
-按键来源由 `--input` 或板型预设选择，两种来源进入应用后行为相同：
+按键来源由 `--input`、`panel_config_t.input` 或板型预设选择。启用的按键来源共用应用手势逻辑。
 
 | 写法 | 来源 | 按键映射 |
 | --- | --- | --- |
 | `gpio:POWER,FUNCTION[,high\|low]` | 直接读 GPIO 边沿事件，需 Linux 5.10 及以上 | 两个引脚依次为 Power、Function，须在同一 gpiochip；末项是按下时的电平，默认 `high` |
+| `sysfs:NUMBER,FUNCTION[,high\|low]` | 轮询已导出的电源键，直接读功能键的 GPIO 边沿事件 | Power 使用旧 sysfs 十进制编号，Function 使用 GPIO 引脚写法。末项指定两键按下时的值，默认 `high`。 |
 | `/dev/input/eventN` | evdev（gpio-keys、adc-keys 等） | `KEY_VOLUMEUP`（V+）为 Power，`KEY_VOLUMEDOWN`（V−）为 Function，其他键忽略 |
 | `none` | 不使用按键 | — |
 
 - 打样板预设为 `gpio:GPIO1_C6,GPIO1_C7`，评估板预设为 `/dev/input/event0`。
 - 直接读 GPIO 时，引脚由本程序独占。设备树加入 `gpio-keys` 后引脚归内核，预设会报 `Device or resource busy`，此时改用 `--input /dev/input/eventN`。
+- 打样板与旧业务程序共用电源键时，设置 `panel_config_t.input = "sysfs:54,GPIO1_C7"`。业务须先导出 GPIO54、设为输入并保持导出，再调用 `panel_start`。面板仅以只读方式打开 `/sys/class/gpio/gpio54/value`，每轮从偏移 0 采样，功能键 GPIO1_C7 仍由面板独占。若 `value` 尚未出现，`panel_start` 立即失败并设置 `errno = ENOENT`，日志提示业务尚未导出该 GPIO。
+- `high` 表示电源键读到 `1`、功能键为高电平时按下，`low` 对应 `0` 和低电平。电源键读值受业务设置的 `active_low` 影响。导出及属性配置由业务管理。
+- 运行中若电源键读取失败（例如业务取消导出），面板取消当前按键手势、记录读取错误并退出面板线程。业务进程继续运行，可调用 `panel_stop` 回收线程，恢复 GPIO 导出后再次调用 `panel_start`。独立运行的 `display_app` 会以失败状态退出。
+- 打样板上长按电源键约 4～5 秒会触发旧业务逻辑断电。正式版改用内核 `gpio-keys`，面板通过 evdev 读取。
 - 去抖统一由应用的 `ButtonGesture` 完成（20 ms），上下拉保持 pinctrl 的配置。
-- 启动时已按住的键：GPIO 来源会补报一次按下，evdev 来源不补报。
+- 启动时已按住的键：GPIO 与 sysfs 来源会补报一次按下，evdev 来源不补报。
 - `--page` 停用预设按键，与明确指定的按键来源不能同用。
 
 下表以 V+ 代表 Power、V− 代表 Function。
@@ -74,7 +80,7 @@ cmake --build build/rk3506 -j
 | 工作页协议/信道上按住 V+ | 连续切换 |
 | 待机页按住 V+ 约 2 s | 开机 |
 
-关机、重启等操作在接入业务处理函数前只演示页面，不影响系统电源。按键接线不确定时，先用 `button_probe` 确认，参数与 `--input` 相同，例如 `button_probe gpio:GPIO1_C6,GPIO1_C7`。
+`display_app` 中的关机、重启等操作只演示页面，不影响系统电源。按键接线不确定时，先用 `button_probe` 确认，参数与 `--input` 相同，例如 `button_probe gpio:GPIO1_C6,GPIO1_C7`。
 
 ## 亮度与息屏
 
@@ -84,32 +90,66 @@ cmake --build build/rk3506 -j
 
 ## 业务接入
 
-业务适配层只使用 [PanelService.h](../Apps/Display/Backends/Business/PanelService.h)，不需要改页面。这是进程内接口，与业务进程的通信方式由业务侧确定。
+业务程序 Survey（C）把面板作为一个线程运行，最终只有一个可执行文件。业务代码只包含 [panel_link.h](../Apps/Display/Link/panel_link.h)，不接触 LVGL、C++ 或页面。
+
+全部数据在一个结构体 `panel_info_t` 中，由面板加锁保存，按域读写：
 
 | 方向 | 接口 | 内容 |
 | --- | --- | --- |
-| 数据上屏 | `panel::publish(state)` | Power、Battery、GNSS、Clock、Work、Recorder、WiFi、Board（版本、运行时长、能力） |
-| 屏上操作 | `panel::set_handlers(handlers)` | 开机、关机/重启、工作配置、录制启停、Wi-Fi 开关、启动自检步骤 |
+| 业务 → 面板 | `panel_set_*()` | 电源、电池、GNSS、工作配置、NTRIP、录制、Wi-Fi、时钟、版本 |
+| 面板 → 业务 | `panel_get_request()` | 工作配置、录制、Wi-Fi 开关、开机/关机/重启；`seq` 变化即为新请求 |
+| 业务 → 面板 | `panel_ack()` | 请求的处理结果，0 为成功 |
+| 启停 | `panel_start()` / `panel_stop()` / `panel_running()` | 面板线程 |
 
-```cpp
-int on_work(void* context, const hal::WorkCommand& command) {
-    return static_cast<Link*>(context)->send(command) ? DeviceObject::RES_OK : DeviceObject::RES_UNKNOWN;
+```c
+#include "panel_link.h"
+
+static uint32_t handled[PANEL_REQ_COUNT];
+
+static void poll_panel(void) { /* 在业务线程中周期调用 */
+    panel_request_t req;
+    panel_get_request(&req);
+    if (req.seq[PANEL_REQ_WORK] != handled[PANEL_REQ_WORK]) {
+        handled[PANEL_REQ_WORK] = req.seq[PANEL_REQ_WORK];
+        const int result = apply_work(&req.work); /* 业务自己的函数 */
+        if (result == 0) {
+            const panel_work_t now = {true, req.work};
+            panel_set_work(&now); /* 先上报新值，再回复 */
+        }
+        panel_ack(PANEL_REQ_WORK, handled[PANEL_REQ_WORK], result);
+    }
 }
 
-panel::Handlers handlers;
-handlers.context = &link;
-handlers.work = on_work;
-panel::set_handlers(handlers);
-
-// 收到业务数据后，在主循环所在线程调用；校验失败返回 false，屏上保留原值。
-panel::publish(work_state);
+int main(void) {
+    if (panel_start(NULL) != 0) {
+        perror("panel"); /* 没有屏幕时业务照常运行 */
+    }
+    const panel_power_t power = {PANEL_POWER_ON, PANEL_CAUSE_USER};
+    panel_set_power(&power);
+    /* ... 业务主循环 ... */
+    panel_stop();
+}
 ```
 
-- 某一类数据发布过一次后，屏上只显示业务值；没有发布过的仍是演示值。链路中断时应发布 `valid=false`，不会自动过期。
-- 处理函数返回 `RES_OK` 只表示已接受。工作配置、录制和 Wi-Fi 随后显示待确认，直到下一次发布同类数据；周期发布的业务在确认前须自行带上 `pending=true`。
-- 已接入数据但没有处理函数的操作会失败，不会改动演示数据。
-- 所有接口只能在主循环线程调用，不加锁。业务数据来自其他线程或进程时，由适配层在主循环中取出再发布。
-- 界面按固定周期读取（电源 20 ms、电池与 GNSS 200 ms、工作/录制/Wi-Fi 500 ms、版本 1 s），发布更频繁不会更快显示。
+- **电源归业务。** 面板只提交开机、关机、重启请求，不操作硬件，也不自行改变状态。业务上报 `PANEL_POWER_ON` 后才离开开机页；接受关机后上报 `PANEL_POWER_SHUTTING`，完成后上报 `PANEL_POWER_OFF` 或直接断电。从未上报时停在开机页。
+- **请求与回复。** 提交后屏上立即显示请求值和“等待确认”，期间业务照常周期上报旧值也不会冲掉。回复失败时提示被拒绝并恢复业务值，关机页提示后返回首页。约 16 s 未回复按失败处理，之后可再次操作。
+- **每个域由一个线程上报。** `panel_set_*()` 整域覆盖，两个线程写同一域会互相冲掉；不同域互不影响。
+- **没有数据就显示 N/A。** 从未上报的域和 `valid=false` 都显示为无数据，不会出现演示值；链路中断时业务应上报 `valid=false`，面板不会自动判断过期。
+- **自检页**依次等待工作配置、录制、GNSS、Wi-Fi、版本首次上报，每项最多 5 s，超时记为失败并继续。
+- **互不拖累。** 接口只做内存拷贝，不等待刷屏。屏幕、按键出错、页面致命错误或 LVGL 断言失败只结束面板线程，`panel_running()` 变为 false；致命错误时屏幕停在最后一帧，设备不释放，须重启进程才能恢复。段错误等内存错误仍会终止整个进程。
+- **启动。** `panel_start()` 在屏幕、按键与应用初始化完成后返回 0；任一步失败返回 -1 并设置 `errno`，此时业务可以不带面板继续运行。启动不读取也不改动业务进程的 `getopt` 状态。
+- **信号**由业务处理，面板线程屏蔽全部信号；退出时调用 `panel_stop()`。
+- 界面按固定周期读取（电源 20 ms、电池与 GNSS 200 ms、工作/录制/Wi-Fi 500 ms、版本 1 s），上报更频繁不会更快显示。
+
+### 链接到 Survey
+
+CMake 工程加入本目录后链接 `linux::panel_link`。库中有 C++17 代码，最终链接须用 C++ 编译器驱动（CMake 自动处理，Makefile 中用 `$(CXX)` 链接），且与 Survey 使用同一套工具链。
+
+`display_app` 仍可单独运行，显示演示数据，用于检查屏幕和按键；它与 Survey 不能同时占用屏幕。
+
+### 内部结构
+
+`PanelStore` 保存 `panel_info_t`；`PanelAdapter` 在面板线程中取快照，换成页面使用的类型后交给 `Backends/Business/PanelService`，并把屏上操作写成请求；`PanelLoop` 是主循环，`PanelThread` 负责启停。协议编码与页面选项的换算只在 `PanelAdapter` 中。
 
 ## SPI 约束
 
@@ -123,7 +163,7 @@ panel::publish(work_state);
 
 ## 未完成与未验证
 
-- 进程内业务接口已就绪，与业务进程的通信方式待业务侧确定，目前没有适配层，显示的是演示数据。
+- 面板线程与业务接口只在主机上用替身设备测试过，尚未与 Survey 链接，也未上板。
 - 评估板的 `atk` 预设未用当前程序上板，其速率可能过高（见[硬件记录](../board/rk3506j/HARDWARE.md#02-spi-速率与-lvgl-参数2026-12-22打样板经-fpc-直连)）。
 - 未打包进 rootfs，没有开机自启。
 - 未用示波器测量 SCLK、CS、DC 波形和屏供电输出。

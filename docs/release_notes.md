@@ -18,7 +18,8 @@
 ### 设备信息
 
 - 进入后直接显示工作数据。左侧标题卡包含数字页码和六段位置条，右侧单列显示字段和值。Function 单击循环浏览工作、定位、网络、电池、存储和系统，双击或 Power 单击返回。每次进入从工作页开始。翻页时卡片随方向滚动，标题卡弹性收窄。
-- 数值按需缩小，较长内容可在右栏完整换行。仅 SSID 在缩小后仍放不下时从中间省略。
+- 工作一页增加当前 NTRIP 角色的服务器 IP 与挂载点，X1Pro、XBase 同样显示。
+- 数值按需缩小，较长内容可在右栏完整换行。仅 SSID 和挂载点在缩小后仍放不下时从中间省略。
 
 ### 开机 Logo
 
@@ -39,10 +40,15 @@
 
 - **命令行改变**：位置参数改为选项，打样板直接运行 `display_app`，评估板用 `--board atk`，`--display-only` 改为 `--input none`，见[显示应用](../Vendor/Linux/docs/DISPLAY.md#运行)。
 - 启动时首帧完成后渐亮，不再直接全亮；系统设置的五档亮度现在会作用到屏幕。
-- 新增进程内业务接入接口 `PanelService`，见[业务接入](../Vendor/Linux/docs/DISPLAY.md#业务接入)。
-- 支持直接读 GPIO 按键：`--input gpio:POWER,FUNCTION[,high|low]`。打样板默认使用 GPIO1_C6/C7（按下为高），evdev 用法不变。`button_probe` 同样支持两种来源。
+- 面板可作为线程并入业务程序 Survey，C 接口为 `panel_link.h`：业务按域上报数据，取得屏上请求并回复结果，见[业务接入](../Vendor/Linux/docs/DISPLAY.md#业务接入)。
+- 业务拒绝请求时，工作配置、录制和关机页显示被拒绝，不再一律显示已接收；关机页提示后返回首页。
+- 支持直接读 GPIO 按键：`--input gpio:POWER,FUNCTION[,high|low]`。打样板默认使用 GPIO1_C6/C7（按下为高），evdev 用法不变。旧业务程序可用 `sysfs:54,GPIO1_C7` 共用已导出的电源键，`button_probe` 也支持该写法。
 - **命令行改变**：`--page` 自动停用预设按键，不再要求同时写 `--input none`。
 - SPI 改为 47 MHz、绘制缓冲改为整屏、主循环按 LVGL 到期时间等待；打样板上动画页面每秒推送量提高 13%～25%。
+- 新增业务交付包：`package_panel_link.py` 把面板库及其全部静态依赖合并为单个 `libpanel_link.a`，并附 `panel_bridge.c` 模板、接入说明与链接示例，见[接入说明](../Vendor/Linux/Apps/Display/Link/package/INTEGRATION.md)。脚本不再删除已有输出：`--out` 必须是新的或空目录，同名压缩包已存在时拒绝并以非零退出。
+- 面板启动改为直接加载板型预设，不再借用 `getopt`（业务自己的命令行解析不受影响）；屏幕或应用初始化失败时 `panel_start` 返回 -1。面板线程内的 LVGL 断言按致命错误上报并停住线程，`panel_running()` 变为 false；单独运行的 `display_app` 未链接面板线程，断言直接终止进程，与它遇到页面致命错误的现有行为一致。
+- 业务拒绝关机后界面不再停留在关机态，输入恢复可用（仅面板接入路径；X1Pro、XBase 的平台电源不报告“被拒绝”，行为不变）。
+- `panel_bridge.c` 模板不再把未生效的值回复为成功：请求信道与业务现值不同、或录制间隔为尚未确认的编码时，整体拒绝并回复失败，不做部分写入。
 
 ### 验证
 

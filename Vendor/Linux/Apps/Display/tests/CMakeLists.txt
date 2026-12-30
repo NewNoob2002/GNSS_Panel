@@ -20,6 +20,79 @@ target_link_libraries(panel_service_test PRIVATE linux::demo_backend linux::pane
 target_compile_options(panel_service_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME panel_service COMMAND panel_service_test)
 
+foreach(name panel_adapter_test panel_thread_test)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE linux::panel_link)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+endforeach()
+target_link_libraries(panel_adapter_test PRIVATE app::hal_test_checks)
+target_link_options(panel_thread_test PRIVATE
+    -Wl,--wrap=open,--wrap=open64
+    -Wl,--wrap=linux_display_open_pins,--wrap=linux_display_close
+    -Wl,--wrap=rm_init,--wrap=rm_write,--wrap=rm_set_brightness
+    -Wl,--wrap=getopt_long
+)
+add_test(NAME panel_adapter COMMAND panel_adapter_test)
+add_test(NAME panel_thread COMMAND panel_thread_test)
+
+add_executable(panel_link_c_test panel_link_c_test.c)
+target_link_libraries(panel_link_c_test PRIVATE linux::panel_link)
+target_compile_options(panel_link_c_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_test(NAME panel_link_c COMMAND panel_link_c_test)
+
+# 业务交付模板编译与打包链接检查（用时短，不重复执行完整构建）。
+set(PANEL_LINK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Link")
+set(PANEL_PACKAGE_DIR "${PANEL_LINK_DIR}/package")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/.cmake/api/v1/query")
+file(TOUCH "${CMAKE_BINARY_DIR}/.cmake/api/v1/query/codemodel-v2")
+add_test(
+    NAME panel_bridge_compile
+    COMMAND "${CMAKE_C_COMPILER}" -std=gnu17 -Wall -Wextra -Werror
+            -DPANEL_BRIDGE_USE_REPO_STUB
+            -I "${PANEL_LINK_DIR}" -I "${PANEL_PACKAGE_DIR}/stub"
+            -c "${PANEL_PACKAGE_DIR}/panel_bridge.c"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/panel_bridge.o"
+)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+    set(PANEL_BRIDGE_TEST_PY "import subprocess, sys; subprocess.check_call([sys.argv[1], '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-DPANEL_BRIDGE_USE_REPO_STUB', '-I', sys.argv[2], '-I', sys.argv[3], '-I', sys.argv[4], sys.argv[5], sys.argv[6], '-lm', '-o', sys.argv[7]]); subprocess.check_call([sys.argv[7]])")
+    add_test(
+        NAME panel_bridge_test
+        COMMAND "${Python3_EXECUTABLE}" -c "${PANEL_BRIDGE_TEST_PY}"
+                "${CMAKE_C_COMPILER}"
+                "${PANEL_LINK_DIR}"
+                "${PANEL_PACKAGE_DIR}"
+                "${PANEL_PACKAGE_DIR}/stub"
+                "${PANEL_PACKAGE_DIR}/panel_bridge.c"
+                "${CMAKE_CURRENT_SOURCE_DIR}/panel_bridge_test.c"
+                "${CMAKE_CURRENT_BINARY_DIR}/panel_bridge_test_bin"
+    )
+    # 输出目录必须是新的或空的：每次用临时目录，重复运行 ctest 不会因目录已存在而被拒绝。
+    set(PANEL_PACKAGE_CHECK_PY "import shutil, subprocess, sys, tempfile
+out = tempfile.mkdtemp(prefix='panel_pkg_')
+try:
+    subprocess.check_call([sys.argv[1], sys.argv[2], '--from-build', sys.argv[3], '--no-reconfigure', '--no-tar', '--ar', sys.argv[4], '--out', out])
+    make = shutil.which('make') or sys.exit('make not found')
+    subprocess.check_call([make, '-C', out + '/example', 'CC=' + sys.argv[5], 'CXX=' + sys.argv[6], 'clean', 'all'])
+finally:
+    shutil.rmtree(out, ignore_errors=True)")
+    add_test(
+        NAME panel_package_link
+        COMMAND "${Python3_EXECUTABLE}" -c "${PANEL_PACKAGE_CHECK_PY}"
+                "${Python3_EXECUTABLE}"
+                "${PANEL_PACKAGE_DIR}/package_panel_link.py"
+                "${CMAKE_BINARY_DIR}"
+                "${CMAKE_AR}"
+                "${CMAKE_C_COMPILER}"
+                "${CMAKE_CXX_COMPILER}"
+    )
+    add_test(
+        NAME panel_package_guard
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/panel_package_test.py"
+                "${PANEL_PACKAGE_DIR}/package_panel_link.py"
+    )
+endif()
+
 add_executable(display_protocol_test display_protocol_test.c)
 target_link_libraries(display_protocol_test PRIVATE linux::display)
 target_compile_options(display_protocol_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)

@@ -18,6 +18,7 @@ if(RK3506_LVGL_DEMO)
 else()
     project_add_lvgl("${CMAKE_CURRENT_SOURCE_DIR}/config/lv_conf.h")
 endif()
+target_sources(lvgl PRIVATE config/lv_assert_handler.c)
 add_library(lvgl960 ALIAS lvgl)
 target_compile_definitions(lvgl PUBLIC
     APP_LOG_BUILD_DEBUG=$<IF:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>,0,1>
@@ -41,6 +42,7 @@ else()
     add_subdirectory("${REPO_ROOT}/Vendor/HostLog" host_log)
     add_subdirectory(Backends/Business)
     add_subdirectory(Backends/Demo)
+    add_subdirectory(Link)
 
     # Standalone utilities and application entrypoints
     add_executable(lvgl_baseline Diagnostics/baseline.c)
@@ -54,7 +56,7 @@ else()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(display_app main.cpp)
         add_executable(linux::app ALIAS display_app)
-        target_link_libraries(display_app PRIVATE linux::demo_backend linux::display_runtime host::log)
+        target_link_libraries(display_app PRIVATE linux::panel_link host::log)
         target_compile_options(display_app PRIVATE -Wall -Wextra -Werror)
 
         add_executable(button_probe Diagnostics/button_probe.cpp)

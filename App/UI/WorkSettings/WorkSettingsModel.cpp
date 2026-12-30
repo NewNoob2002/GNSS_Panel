@@ -69,7 +69,7 @@ void WorkSettingsModel::select_channel_feedback() {
 
 void WorkSettingsModel::poll_feedback() {
     const auto prev = feedback_.text;
-    feedback_.poll(state_.work.pending);
+    feedback_.poll(state_.work.pending, state_.work.rejected);
     if (feedback_.text != prev) {
         state_.feedback = feedback_.text;
         changed();
@@ -102,7 +102,7 @@ void WorkSettingsModel::apply(const dp::Work::State& value) {
     const bool pending_changed = (state_.work.pending != value.pending);
     state_.work = value;
     if (pending_changed || feedback_.text != i18n::TextId::Count) {
-        feedback_.poll(value.pending);
+        feedback_.poll(value.pending, value.rejected);
         state_.feedback = feedback_.text;
     }
     changed();

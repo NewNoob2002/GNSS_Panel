@@ -411,6 +411,8 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             na = i18n::text(i18n::TextId::NotAvailable);
             demo.work.valid = true;
             demo.work.mode = hal::WorkMode::Rover;
+            demo.work.ntrip_ip = {255, 255, 255, 255};
+            std::strcpy(demo.work.ntrip_mountpoint.data(), "WIDE_MOUNTPOINT_WWWWWWWWWWW_TAIL");
             demo.work.radio_on = true;
             demo.work.ntrip = hal::NtripRole::Client;
             demo.gnss.position_valid = true;
@@ -438,7 +440,7 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             advance(600);
             check_infos_page(0);
             expect_infos_values({i18n::text(i18n::TextId::WorkModeRover), i18n::text(i18n::TextId::StatusOn),
-                                 i18n::text(i18n::TextId::NtripClient)});
+                                 i18n::text(i18n::TextId::NtripClient), "255.255.255.255"});
             const auto idle_flushes = flush_count;
             ++demo.gnss.satellites_used; // 更新未显示的数值及类别，当前页无需重绘。
             advance(1400);
@@ -527,7 +529,7 @@ void system_infos_scenarios(lv_display_t* display, const std::string& output) {
             demo.work.valid = false;
             demo.gnss.position_valid = false;
             advance(1400);
-            assert(count_infos_value(root, na) == 3);
+            assert(count_infos_value(root, na) == 5);
             product_click(App::Key::Function);
             check_infos_page(1);
             assert(count_infos_value(root, na) == 3);

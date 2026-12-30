@@ -155,6 +155,24 @@ void power_edges(DataNode& caller, Events& events) {
     assert(dp::Power::notify(caller, acknowledge) == DataNode::RES_OK);
     advance();
     assert(!pull<dp::Power>(caller).navigation.power_on);
+
+    /** @brief 平台拒绝关机后仍在运行：必须撤销关机态，否则界面与输入永久停在关机。 */
+    fixture::source.power = {true, false, false, hal::PowerCause::User};
+    advance();
+    fixture::source.power.shutting_down = true;
+    advance();
+    state = pull<dp::Power>(caller);
+    assert(state.platform.shutting_down && state.navigation.shutdown);
+    fixture::source.power.shutting_down = false;
+    fixture::source.power.request_rejected = true;
+    advance();
+    state = pull<dp::Power>(caller);
+    assert(state.platform.powered_on && !state.platform.shutting_down && !state.navigation.shutdown);
+    assert(state.platform.request_rejected && !state.platform.request_pending);
+    fixture::source.power.request_rejected = false;
+    advance();
+    state = pull<dp::Power>(caller);
+    assert(state.platform.powered_on && !state.platform.shutting_down && !state.platform.request_rejected);
 }
 }
 DeviceManager& hal::manager() { return fixture::devices(); }

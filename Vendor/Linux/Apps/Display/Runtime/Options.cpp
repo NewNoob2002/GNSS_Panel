@@ -53,7 +53,8 @@ usage(const char* program, CommandLine kind) {
                 kMaxChunk);
     if (kind == CommandLine::App) {
         std::printf("  --input SRC    按键来源：evdev 设备路径、gpio:POWER,FUNCTION[,high|low]\n"
-                    "                 （默认按下为高），none 表示不使用按键\n"
+                    "                 sysfs:NUMBER,FUNCTION[,high|low]（电源键须已导出）或 none\n"
+                    "                 GPIO 默认按下为高\n"
                     "  --page PATH    直接打开页面（如 Pages/SystemDash），不使用按键\n");
     }
 }
@@ -108,6 +109,13 @@ is_app_option(int code) {
 
 } // namespace
 
+bool
+configure_panel(const char* board, const char* input, Options& options) {
+    options = Options{};
+    return apply_board(board ? board : kBoards[0].name, options)
+           && (!input || apply_option(kInput, input, options));
+}
+
 ParseResult
 parse_options(int argc, char** argv, CommandLine kind, Options& options) {
     options = Options{};
@@ -126,7 +134,7 @@ parse_options(int argc, char** argv, CommandLine kind, Options& options) {
             board = optarg;
         }
     }
-    if (!apply_board(board, options)) {
+    if (!configure_panel(board, nullptr, options)) {
         std::fprintf(stderr, "%s: 未知板型 %s\n", argv[0], board);
         return ParseResult::Invalid;
     }
