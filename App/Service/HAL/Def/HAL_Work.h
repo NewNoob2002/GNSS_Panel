@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <cstdint>
 #include "HAL_Def.h"
 
 namespace hal {
@@ -15,9 +17,13 @@ struct WorkState {
     bool radio_on = false;
     unsigned protocol = 0, channel = 0; ///< 选项下标 0..7/0..9，信道 0 为 CUSTOM。
     NtripRole ntrip{};
+    std::array<std::uint8_t, 4> ntrip_ip{};  ///< 当前 NTRIP 角色的服务器 IPv4，全零为未知。
+    std::array<char, 33> ntrip_mountpoint{}; ///< 当前 NTRIP 角色的挂载点，NUL 结尾，最多 32 字节。
+    bool rejected = false; ///< 最近一次请求被拒绝或超时，pending 结束后有效；不支持回复的平台恒为 false。
     bool operator==(const WorkState& v) const {
         return valid == v.valid && pending == v.pending && mode == v.mode && radio_on == v.radio_on
-            && protocol == v.protocol && channel == v.channel && ntrip == v.ntrip;
+            && protocol == v.protocol && channel == v.channel && ntrip == v.ntrip
+            && ntrip_ip == v.ntrip_ip && ntrip_mountpoint == v.ntrip_mountpoint && rejected == v.rejected;
     }
     bool operator!=(const WorkState& v) const { return !(*this == v); }
 };

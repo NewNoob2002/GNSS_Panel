@@ -49,7 +49,7 @@ void RecordConfigModel::clear_feedback() {
 
 void RecordConfigModel::poll_feedback() {
     const auto prev = feedback_.text;
-    feedback_.poll(state_.recorder.pending);
+    feedback_.poll(state_.recorder.pending, state_.recorder.rejected);
     if (feedback_.text != prev) {
         state_.feedback = feedback_.text;
         changed();
@@ -94,7 +94,7 @@ void RecordConfigModel::apply(const dp::Recorder::State& value) {
         state_.interval = value.interval;
     }
     if (pending_changed || feedback_.text != i18n::TextId::Count) {
-        feedback_.poll(value.pending);
+        feedback_.poll(value.pending, value.rejected);
         state_.feedback = feedback_.text;
     }
     changed();

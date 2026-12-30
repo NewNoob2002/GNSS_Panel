@@ -11,6 +11,8 @@ struct SaveConfigState {
     hal::PowerCommand power_action{};
     bool power_pending = false;
     uint64_t power_token = 0;
+    bool reply_pending = false;  ///< 动作已提交，等待平台回复。
+    bool reply_rejected = false; ///< 平台拒绝或超时未回复。
 };
 
 /** @brief 随页面加载创建、卸载销毁；只订阅 Power，通知 StatusBar。 */

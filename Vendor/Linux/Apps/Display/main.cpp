@@ -1,116 +1,13 @@
-// RK3506 前面板应用：把屏幕、按键与共享应用（App/）装配到一个主循环。
+// 单独运行的前面板程序：显示演示数据，用于检查屏幕、按键与页面。与 Survey 内的面板线程共用 PanelLoop。
 #include <cerrno>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 
-#include "App.h"
-#include "Def/HAL_Board.h"
-#include "DemoStatus.h"
-#include "DisplaySession.h"
 #include "EventWaiter.h"
 #include "HostLog.h"
-#include "KeyInput.h"
 #include "Log.h"
 #include "Options.h"
-#include "PanelService.h"
-#include "Utils/lv_ext/LvglLog.h"
-
-using display::DisplaySession;
-using display::EventWaiter;
-using display::KeyEvent;
-using display::KeyInput;
-
-namespace {
-bool
-fail(const char* what) {
-    APP_LOG_E("Linux", "%s: %s", what, std::strerror(errno));
-    return false;
-}
-
-/** 首屏完成一次刷新后才能切换到指定页面。 */
-bool
-open_page(App& app, const char* page) {
-    lv_delay_ms(50);
-    lv_timer_handler();
-    if (!app.show_page(page)) {
-        APP_LOG_E("Linux", "Unknown or unavailable page: %s", page);
-        return false;
-    }
-    return true;
-}
-
-/** 与按键事件时间戳同源（libstdc++ 的 steady_clock 即 CLOCK_MONOTONIC）。 */
-uint64_t
-monotonic_ms() {
-    using namespace std::chrono;
-    return static_cast<uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-}
-
-/** 分发队列中的全部按键变化并推进长按计时；设备出错返回 false 并设置 errno。 */
-bool
-dispatch_keys(KeyInput& keys, App& app) {
-    if (keys.fd() < 0) {
-        return true;
-    }
-    const uint64_t now = monotonic_ms();
-    // 一次读空队列：慢帧不能延迟或合并单击，每个变化保留自己的时间戳。
-    KeyEvent event;
-    KeyInput::Result result;
-    while ((result = keys.read(event)) == KeyInput::Result::Event) {
-        app.on_key_at(event.key == KeyEvent::Key::Power ? App::Key::Power : App::Key::Function, event.pressed,
-                      event.time_ms);
-    }
-    if (result == KeyInput::Result::Error) {
-        const int error = errno;
-        app.cancel_input();
-        errno = error;
-        return false;
-    }
-    app.poll_keys(now);
-    return true;
-}
-
-/** 系统设置的亮度百分比换成面板值写到屏幕。 */
-int
-apply_brightness(void* context, uint8_t percent) {
-    auto* session = static_cast<DisplaySession*>(context);
-    if (!session->set_brightness(hal::brightness_panel_value(percent))) {
-        (void)fail(session->error());
-        return DeviceObject::RES_UNKNOWN;
-    }
-    return DeviceObject::RES_OK;
-}
-
-/** 运行到收到退出信号；任一设备出错时返回 false。App 在返回前销毁，此时显示仍有效。 */
-bool
-run(DisplaySession& session, KeyInput& keys, EventWaiter& waiter, const char* page) {
-    DemoStatus::configure(lv_tick_get);
-    App app;
-    if (!app.init()) {
-        APP_LOG_E("Linux", "App init failed");
-        return false;
-    }
-    if (page && !open_page(app, page)) {
-        return false;
-    }
-    for (;;) {
-        if (!dispatch_keys(keys, app)) {
-            return fail("key read");
-        }
-        app.update();
-        const int wait_ms = session.update();
-        if (wait_ms < 0) {
-            return fail(session.error());
-        }
-        switch (waiter.wait(keys.fd(), wait_ms)) {
-            case EventWaiter::Event::Stop: return true;
-            case EventWaiter::Event::Error: return fail("event wait");
-            default: break;
-        }
-    }
-}
-} // namespace
+#include "PanelLoop.h"
 
 int
 main(int argc, char** argv) {
@@ -122,22 +19,10 @@ main(int argc, char** argv) {
         case display::ParseResult::Ok: break;
     }
 
-    EventWaiter waiter;
-    KeyInput keys;
-    DisplaySession session;
-    bool ok = waiter.open() || fail("signalfd");
-    ok = ok && (keys.open(options.input) || fail(options.input.spec)); // 先于屏幕打开，设备缺失时不点亮屏幕
-    ok = ok && (session.open(options, app_lvgl_log_init) || fail(session.error()));
-    if (ok) {
-        APP_LOG_I("Linux", "display ready: board=%s spi=%s dc=%s:%u rst=%s:%u speed=%u chunk=%u input=%s",
-                  options.board, options.spi, options.dc.chip, options.dc.offset, options.reset.chip,
-                  options.reset.offset, options.speed_hz, options.chunk, options.input.spec);
-        panel::set_brightness_output(apply_brightness, &session);
-        ok = run(session, keys, waiter, options.page);
-        panel::set_brightness_output(nullptr, nullptr);
+    display::EventWaiter waiter;
+    if (!waiter.open()) {
+        APP_LOG_E("Linux", "signalfd: %s", std::strerror(errno));
+        return EXIT_FAILURE;
     }
-    if (!session.close()) {
-        ok = fail(session.error());
-    }
-    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    return panel::run_panel(options, waiter, nullptr) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -76,8 +76,43 @@ void SaveConfig::on_timeout(lv_timer_t* timer) {
         APP_LOG_E("SaveConfig", "power service failed");
         return;
     }
+    // 平台需要时间回复时留在本页等待，被拒绝则提示后返回。
+    if (self->model_->state().reply_pending) {
+        self->rejection_shown_ = false;
+        self->timer_ = lv_timer_create(on_reply, kReplyPollMs, self);
+        if (self->timer_)
+            return;
+        APP_LOG_E("SaveConfig", "reply timer allocation failed");
+    }
+    self->finish(request.power_action);
+}
+
+void SaveConfig::on_reply(lv_timer_t* timer) {
+    auto* self = static_cast<SaveConfig*>(lv_timer_get_user_data(timer));
+    const auto& state = self->model_->state();
+    if (state.reply_pending)
+        return;
+    if (state.reply_rejected && !state.shutting_down) {
+        if (!self->rejection_shown_) {
+            self->rejection_shown_ = true;
+            APP_LOG_W("SaveConfig", "power action rejected");
+            lv_timer_set_period(timer, kRejectedMs); // 页面已显示“被拒绝”，停留后返回
+            return;
+        }
+        self->timer_ = nullptr;
+        lv_timer_delete(timer);
+        if (self->getManager()->backHome() != PageManager::RES_TYPE::OK)
+            APP_LOG_W("SaveConfig", "return to the working root rejected");
+        return;
+    }
+    self->timer_ = nullptr;
+    lv_timer_delete(timer);
+    self->finish(state.power_action);
+}
+
+void SaveConfig::finish(hal::PowerCommand action) {
     // Off ends with the platform's standby report (App resets to Startup); Reboot resumes the working root.
-    if (request.power_action == hal::PowerCommand::Reboot
-        && self->getManager()->backHome() != PageManager::RES_TYPE::OK)
+    if (action == hal::PowerCommand::Reboot
+        && getManager()->backHome() != PageManager::RES_TYPE::OK)
         APP_LOG_W("SaveConfig", "return to the working root rejected");
 }

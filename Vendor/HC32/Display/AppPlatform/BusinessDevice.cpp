@@ -91,16 +91,25 @@ BusinessDevice::gnss() {
 hal::WorkState
 BusinessDevice::work() {
     const auto work = State::Effective_Work();
-    return {true,
-            systemInfo.request.work_pending,
-            (work.work_mode == base_mode || work.work_mode == autobase_mode) ? hal::WorkMode::Base
-                                                                             : hal::WorkMode::Rover,
-            work.radio_status == On_Off_Status_ON,
-            code_index(kRadioProtocolCode, work.radio_protocol),
-            work.radio_channel < hal::kRadioChannelCount ? work.radio_channel : 0U,
-            work.NtripServer_status == On_Off_Status_ON                    ? hal::NtripRole::Server
-            : systemInfo.host.ntrip.NtripClient_status == On_Off_Status_ON ? hal::NtripRole::Client
-                                                                           : hal::NtripRole::None};
+    const auto& ntrip = systemInfo.host.ntrip;
+    hal::WorkState value;
+    value.valid = true;
+    value.pending = systemInfo.request.work_pending;
+    value.mode =
+        (work.work_mode == base_mode || work.work_mode == autobase_mode) ? hal::WorkMode::Base : hal::WorkMode::Rover;
+    value.radio_on = work.radio_status == On_Off_Status_ON;
+    value.protocol = code_index(kRadioProtocolCode, work.radio_protocol);
+    value.channel = work.radio_channel < hal::kRadioChannelCount ? work.radio_channel : 0U;
+    if (work.NtripServer_status == On_Off_Status_ON) {
+        value.ntrip = hal::NtripRole::Server;
+        std::memcpy(value.ntrip_ip.data(), ntrip.NtripServer_IP, sizeof(ntrip.NtripServer_IP));
+        copy_text(value.ntrip_mountpoint, ntrip.NtripServer_Mountpoint, sizeof(ntrip.NtripServer_Mountpoint));
+    } else if (ntrip.NtripClient_status == On_Off_Status_ON) {
+        value.ntrip = hal::NtripRole::Client;
+        std::memcpy(value.ntrip_ip.data(), ntrip.NtripClient_IP, sizeof(ntrip.NtripClient_IP));
+        copy_text(value.ntrip_mountpoint, ntrip.NtripClient_Mountpoint, sizeof(ntrip.NtripClient_Mountpoint));
+    }
+    return value;
 }
 
 hal::RecorderState

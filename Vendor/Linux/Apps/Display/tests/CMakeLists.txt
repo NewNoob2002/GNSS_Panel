@@ -20,6 +20,24 @@ target_link_libraries(panel_service_test PRIVATE linux::demo_backend linux::pane
 target_compile_options(panel_service_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME panel_service COMMAND panel_service_test)
 
+foreach(name panel_adapter_test panel_thread_test)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE linux::panel_link)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+endforeach()
+target_link_libraries(panel_adapter_test PRIVATE app::hal_test_checks)
+target_link_options(panel_thread_test PRIVATE
+    -Wl,--wrap=linux_display_open_pins,--wrap=linux_display_close
+    -Wl,--wrap=rm_init,--wrap=rm_write,--wrap=rm_set_brightness
+)
+add_test(NAME panel_adapter COMMAND panel_adapter_test)
+add_test(NAME panel_thread COMMAND panel_thread_test)
+
+add_executable(panel_link_c_test panel_link_c_test.c)
+target_link_libraries(panel_link_c_test PRIVATE linux::panel_link)
+target_compile_options(panel_link_c_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_test(NAME panel_link_c COMMAND panel_link_c_test)
+
 add_executable(display_protocol_test display_protocol_test.c)
 target_link_libraries(display_protocol_test PRIVATE linux::display)
 target_compile_options(display_protocol_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)

@@ -98,6 +98,7 @@ DIRECTORY_LAYER_MAP: List[Tuple[str, Tuple[int, Optional[int]]]] = [
     ("Vendor/Linux/Apps/Display/Runtime", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display/Backends/Business", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display/Backends/Demo", (LAYER_L4, None)),
+    ("Vendor/Linux/Apps/Display/Link", (LAYER_L4, None)),
     ("Vendor/Linux/Apps/Display", (LAYER_L5, None)),
     ("Vendor/Linux", (LAYER_L5, None)),
 

@@ -29,7 +29,7 @@ const char* const texts[] = {
     "TRIMTALK\nTRIMMK3\nTT450S\nTRANSEOT\nSOUTH\nHUACE\nSATEL\nCSS",
     "CUSTOM\n[1]455.05\n[2]456.05\n[3]457.05\n[4]458.05\n[5]459.05\n[6]460.05\n[7]461.05\n[8]462.05\n[9]463.05",
     "Работа",
-    "Режим\nРадио\nNTRIP",
+    "Режим\nРадио\nNTRIP\nIP\nТочка",
     "GPS",
     "Широта\nДолгота\nВысота",
     "Wi-Fi",

@@ -22,7 +22,7 @@ struct SectionSpec {
     size_t fields;
 };
 constexpr SectionSpec sections[] = {
-    {TextId::SystemWorkTitle, TextId::SystemWorkInfo, "workmode", 3},
+    {TextId::SystemWorkTitle, TextId::SystemWorkInfo, "workmode", 5},
     {TextId::SystemGpsTitle, TextId::SystemGpsInfo, "map_location", 3},
     {TextId::SystemWifiTitle, TextId::SystemWifiInfo, "wifi", 3},
     {TextId::SystemBatteryTitle, TextId::SystemBatteryInfo, "battery_info", 4},
@@ -97,9 +97,9 @@ bool has_ssid_glyphs(const char* name, const lv_font_t* font) {
     return true;
 }
 
-// SSID 保留 STA/AP 前缀，从中间缩短，始终沿 UTF-8 码点边界保留两端。
-void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
-    if (measure(field, font).x <= value_width)
+// 从中间缩短到一行，始终沿 UTF-8 码点边界保留两端；SSID 另保留 STA/AP 前缀。
+void shorten(Field& field, const lv_font_t* font, uint32_t prefix, int width) {
+    if (measure(field, font).x <= width)
         return;
 
     std::array<uint32_t, field_capacity> offsets{};
@@ -115,7 +115,7 @@ void shorten_ssid(Field& field, const lv_font_t* font, uint32_t prefix) {
         const auto head = offsets[(keep + 1) / 2];
         const auto tail = offsets[count - keep / 2];
         std::snprintf(shortened, sizeof(shortened), "%.*s...%s", static_cast<int>(head), field, field + tail);
-        if (measure(shortened, font).x <= value_width) {
+        if (measure(shortened, font).x <= width) {
             copy_text(field, sizeof(field), shortened);
             return;
         }
@@ -128,14 +128,25 @@ void copy_values(Fields& fields, Texts... texts) {
     (copy_text(fields[i++], field_capacity, texts), ...);
 }
 
-void work_values(Fields& fields, const hal::WorkState& work, const char* na) {
+void format_ip(Field& field, const std::array<uint8_t, 4>& ip) {
+    std::snprintf(field, field_capacity, "%u.%u.%u.%u", static_cast<unsigned>(ip[0]), static_cast<unsigned>(ip[1]),
+                  static_cast<unsigned>(ip[2]), static_cast<unsigned>(ip[3]));
+}
+
+void work_values(Fields& fields, const hal::WorkState& work, const lv_font_t* font, const char* na) {
     if (!work.valid)
-        return copy_values(fields, na, na, na);
+        return copy_values(fields, na, na, na, na, na);
     const char* ntrip = work.ntrip == hal::NtripRole::Server   ? i18n::text(TextId::NtripServer)
                         : work.ntrip == hal::NtripRole::Client ? i18n::text(TextId::NtripClient)
                                                               : na;
     copy_values(fields, i18n::text(work.mode == hal::WorkMode::Rover ? TextId::WorkModeRover : TextId::WorkModeBase),
-                on_off(work.radio_on), ntrip);
+                on_off(work.radio_on), ntrip, "-", "-");
+    if (work.ntrip == hal::NtripRole::None)
+        return;
+    if (work.ntrip_ip != std::array<uint8_t, 4>{})
+        format_ip(fields[3], work.ntrip_ip);
+    identifier(fields[4], work.ntrip_mountpoint, "-");
+    shorten(fields[4], font, 0, full_width); // 五行时右栏只容得下一行换行值
 }
 
 void gps_values(Fields& fields, const hal::GNSSState& gnss, const char* na) {
@@ -156,12 +167,10 @@ void wifi_values(Fields& fields, const hal::WifiState& wifi, const lv_font_t* fo
     std::snprintf(fields[0], field_capacity, "%s%.*s", prefix, length, wifi.ssid.data());
     const auto prefix_length = static_cast<uint32_t>(std::strlen(prefix));
     if (has_ssid_glyphs(fields[0] + prefix_length, font))
-        shorten_ssid(fields[0], font, prefix_length);
+        shorten(fields[0], font, prefix_length, value_width);
     else
         copy_text(fields[0], field_capacity, na);
-    std::snprintf(fields[2], field_capacity, "%u.%u.%u.%u", static_cast<unsigned>(wifi.ip[0]),
-                  static_cast<unsigned>(wifi.ip[1]), static_cast<unsigned>(wifi.ip[2]),
-                  static_cast<unsigned>(wifi.ip[3]));
+    format_ip(fields[2], wifi.ip);
 }
 
 void battery_values(Fields& fields, const hal::BatteryState& battery, const char* na) {
@@ -414,7 +423,7 @@ void SystemInfosView::update(const SystemInfosState& state) {
     Fields fields{};
     const char* na = i18n::text(TextId::NotAvailable);
     switch (section_) {
-        case Section::Work: work_values(fields, state.work, na); break;
+        case Section::Work: work_values(fields, state.work, compact_, na); break;
         case Section::Gps: gps_values(fields, state.gnss, na); break;
         case Section::Wifi: wifi_values(fields, state.wifi, compact_, na); break;
         case Section::Battery: battery_values(fields, state.battery, na); break;

@@ -4,6 +4,13 @@
 
 #define LV_MEM_SIZE (128U * 1024U)
 #define LV_USE_ASSERT 1
+/* 断言失败时停住所在线程：默认的空循环会占满一个核，拖慢同进程的业务线程。 */
+#define LV_ASSERT_USE_CUSTOM_INCLUDE 1
+#define LV_ASSERT_CUSTOM_INCLUDE <unistd.h>
+#define LV_ASSERT_HANDLER                                                                                              \
+    for (;;) {                                                                                                         \
+        pause();                                                                                                       \
+    }
 
 /* 日志与屏上监控独立，交给 app log 回调；LVGL INFO 级刷屏，Debug/Release 均只保留 WARN 及以上。 */
 #define LV_USE_LOG 1

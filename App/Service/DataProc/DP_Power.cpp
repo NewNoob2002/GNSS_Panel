@@ -99,6 +99,8 @@ private:
             next.platform.standby = true;
             next.platform.powered_on = next.platform.shutting_down = next.pending = false;
         }
+        next.platform.request_pending = report.request_pending;
+        next.platform.request_rejected = report.request_rejected;
         last_ = report;
         commit(next);
     }
